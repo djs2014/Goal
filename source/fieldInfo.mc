@@ -12,7 +12,7 @@ enum FieldLayout {
     // FLRadialGauge = 5, 
 }
 
-var FieldTypeCount = 23; // incl the 0
+var FieldTypeCount = 21; // incl the 0
 enum FieldType {
     FTUnknown = 0,
     // Duration related fields
@@ -38,7 +38,5 @@ enum FieldType {
     // Other
     FTTotalAscent = 18,
     FTTotalDescent = 19,
-    FTStamina = 20,
-    FTFatigue = 21,
-    FTWork = 22, // Joules spent
+    FTWork = 20, // Joules spent
 }

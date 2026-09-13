@@ -1,5 +1,4 @@
-track % below ftp and % above
--> 75% below / 25% above rule
+
 
 ? display max?
 ? track TSS over week..

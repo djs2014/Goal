@@ -381,91 +381,6 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
       return;
     }
 
-    if (id instanceof String && id.equals("stamina")) {
-      var staminaMenu = new WatchUi.Menu2({ :title => "Stamina" });
-
-      var mi;
-
-      mi = new WatchUi.MenuItem(
-        "Max W Prime (W`)|0~(Joules)",
-        null,
-        "target_max_w_prime",
-        null
-      );
-      mi.setSubLabel($.getStorageNumberAsString(mi.getId() as String));
-      staminaMenu.addItem(mi);
-
-      var boolean;
-      boolean = $.getStorageValue("auto_record_new_base_ef", false) as Boolean;
-      staminaMenu.addItem(
-        new WatchUi.ToggleMenuItem(
-          "Auto-record new Base EF",
-          null,
-          "auto_record_new_base_ef",
-          boolean,
-          null
-        )
-      );
-
-      mi = new WatchUi.MenuItem(
-        "Stamina bar height|0-25",
-        null,
-        "stamina_bar_height",
-        null
-      );
-      mi.setSubLabel($.getStorageNumberAsString(mi.getId() as String));
-      staminaMenu.addItem(mi);
-
-      mi = new WatchUi.MenuItem(
-        "Warm-up start|180-(seconds)",
-        null,
-        "warmup_start_seconds",
-        null
-      );
-      mi.setSubLabel($.getStorageNumberAsString(mi.getId() as String));
-      staminaMenu.addItem(mi);
-
-      mi = new WatchUi.MenuItem(
-        "Warm-up end|480-(seconds)",
-        null,
-        "warmup_end_seconds",
-        null
-      );
-      mi.setSubLabel($.getStorageNumberAsString(mi.getId() as String));
-      staminaMenu.addItem(mi);
-
-      mi = new WatchUi.MenuItem("Base EF|0.0", null, "stamina_base_ef", null);
-      mi.setSubLabel($.getStorageFloatAsString(mi.getId() as String));
-      staminaMenu.addItem(mi);
-
-      mi = new WatchUi.MenuItem(
-        "Fatigue factor|0.0-1.0",
-        null,
-        "stamina_fatigue_factor",
-        null
-      );
-      mi.setSubLabel($.getStorageFloatAsString(mi.getId() as String));
-      staminaMenu.addItem(mi);
-
-      boolean = $.getStorageValue("show_remaining_w_prime", false) as Boolean;
-      staminaMenu.addItem(
-        new WatchUi.ToggleMenuItem(
-          "Show remaining W' (Joules)",
-          null,
-          "show_remaining_w_prime",
-          boolean,
-          null
-        )
-      );
-
-      WatchUi.pushView(
-        staminaMenu,
-        new $.GeneralMenuDelegate(),
-        WatchUi.SLIDE_UP
-      );
-      return;
-    }
-
     if (
       id instanceof String &&
       (id.equals("show_one_field") ||
@@ -556,13 +471,13 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
         array[index] == true
       );
 
-      index = 6;
-      $.addMenuItem(
-        fieldMenu,
-        "Stamina bar", // Don't change this label, it's used in the delegate to identify column fields
-        $.getFieldStaminaBarAsString(array[index] as FieldLayout),
-        $.getKeyAndIndex(storageKey, index)
-      );
+      index = 6; // TODO something else
+      // $.addMenuItem(
+      //   fieldMenu,
+      //   "Stamina bar", // Don't change this label, it's used in the delegate to identify column fields
+      //   $.getFieldStaminaBarAsString(array[index] as FieldLayout),
+      //   $.getKeyAndIndex(storageKey, index)
+      // );
 
       // == gPreambleFieldCount
       // Bars
@@ -704,15 +619,15 @@ class GeneralMenuDelegate extends WatchUi.Menu2InputDelegate {
         sp.show();
         return;
       }
-      if (idxLayout == 6) {
-        var sp = new selectionMenuPicker("Stamina bar", id as String);
-        for (var i = 0; i < $.StaminaBarCount; i++) {
-          sp.add($.getFieldStaminaBarAsString(i as StaminaBar), null, i);
-        }
-        sp.setOnSelected(self, :onSelectedField, _item);
-        sp.show();
-        return;
-      }
+      // if (idxLayout == 6) {
+      //   var sp = new selectionMenuPicker("Stamina bar", id as String);
+      //   for (var i = 0; i < $.StaminaBarCount; i++) {
+      //     sp.add($.getFieldStaminaBarAsString(i as StaminaBar), null, i);
+      //   }
+      //   sp.setOnSelected(self, :onSelectedField, _item);
+      //   sp.show();
+      //   return;
+      // }
 
       var sp = new selectionMenuPicker("Field " + idx, id as String);
       for (var i = 0; i < $.FieldTypeCount; i++) {
@@ -981,10 +896,7 @@ function getFieldTypeAsString(fieldType as FieldType) as String {
       return "Total ascent";
     case FTTotalDescent:
       return "Total descent";
-    case FTStamina:
-      return "Stamina";
-    case FTFatigue:
-      return "Fatigue";
+   
     case FTWork:
       return "Work (Joules)";
     default:

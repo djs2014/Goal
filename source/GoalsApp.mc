@@ -37,13 +37,9 @@ class GoalsApp extends Application.AppBase {
     function loadUserSettings() as Void {
         try {
             $.logInfo("Loading user settings");
-            
+
             var reset = Storage.getValue("resetDefaults");
 
-            var hasStaminaField = Storage.getValue("stamina_bar_height");
-            if (hasStaminaField == null) {
-                reset = true;
-            }
             if (reset == null || (reset as Boolean)) {
                 Storage.setValue("resetDefaults", false);
                 // Storage.setValue("show_labels", false);
@@ -56,12 +52,6 @@ class GoalsApp extends Application.AppBase {
                 Storage.setValue("focus_field_start_at", 1.0);
                 Storage.setValue("color_scheme", 0);
 
-                Storage.setValue("stamina_bar_height", 10);
-                Storage.setValue("warmup_start_seconds", 180);
-                Storage.setValue("warmup_end_seconds", 480);
-                Storage.setValue("stamina_base_ef", 0.0f);
-                Storage.setValue("stamina_fatigue_factor", 1.0f);
-
                 Storage.setValue(
                     "show_one_field",
                     [
@@ -71,7 +61,7 @@ class GoalsApp extends Application.AppBase {
                         4, // gap
                         80, // divider at
                         false, // field focus
-                        SBNone, // show stamina bar
+                        SBNone, // show stamina bar @@TODO add something else for this
                         FTDistance,
                         FTMinutesElapsed,
                         FTCalories,
@@ -159,7 +149,7 @@ class GoalsApp extends Application.AppBase {
 
                 Storage.setValue("target_total_work", 3000000); // Joules
                 Storage.setValue("target_max_w_prime", 15000); // Joules
-                Storage.setValue("show_remaining_w_prime", false); 
+                Storage.setValue("show_remaining_w_prime", false);
             }
 
             // $.gDebug = $.getStorageValue("debug", $.gDebug) as Boolean;
@@ -228,10 +218,7 @@ class GoalsApp extends Application.AppBase {
                 $.getStorageValue("color_scheme", $.gColorScheme) as
                 ColorScheme;
 
-            $.gStaminaBarHeight =
-                $.getStorageValue("stamina_bar_height", $.gStaminaBarHeight) as
-                Number;
-
+            
             $.gTargetDistance =
                 $.getStorageValue("target_distance", $.gTargetDistance) as
                 Number;
@@ -291,10 +278,7 @@ class GoalsApp extends Application.AppBase {
                 $.getStorageValue("target_average_heart_rate_zone", 2.0f) as
                 Float;
             $.gHeartRate.initHrZones();
-            var maxHr = $.gHeartRate.getUserMaxHeartRate();
-            $.gAnaerobicWork.setUserMaxHeartRate(maxHr);
-            $.gAnaerobicWork.setUserFtp($.getUserFtp());
-            
+
             $.gTargetIntensityFactor =
                 $.getStorageValue(
                     "target_intensity_factor",
@@ -306,19 +290,8 @@ class GoalsApp extends Application.AppBase {
                     $.gTargetTrainingStressScore
                 ) as Number;
             $.gTargetTotalWork =
-                $.getStorageValue(
-                    "target_total_work",
-                    $.gTargetTotalWork
-                ) as Number;
-
-
-            var targetMaxWPrime =
-                $.getStorageValue("target_max_w_prime", 15000.0f) as Float;
-            $.gAnaerobicWork.setMaxWPrime(targetMaxWPrime);
-            $.gEfficiencyFactorTracker.loadSettings();
-
-            $.gShowRemainingWPrime =
-                $.getStorageValue("show_remaining_w_prime", $.gShowRemainingWPrime) as Boolean;
+                $.getStorageValue("target_total_work", $.gTargetTotalWork) as
+                Number;
 
             // Alerts
             $.gAlertCaloriesWindow =
@@ -347,8 +320,6 @@ function getApp() as GoalsApp {
 
 var gHeartRate = new HeartRate();
 var gPowerPerSec = new PowerPerSec();
-var gAnaerobicWork = new AnaerobicWork();
-var gEfficiencyFactorTracker = new EfficiencyFactorTracker();
 
 // +5 for the layout and other settings
 var gPreambleFieldCount as Number = 7;
@@ -363,8 +334,7 @@ var gFocusFieldCount as Number = 2;
 var gFocusFieldStartAt as Float = 1.2f;
 var gColorScheme as ColorScheme = SCHEME_CLASSIC;
 
-var gStaminaBarHeight as Number = 10;
-var gShowRemainingWPrime as Boolean = false;
+var gStaminaBarHeight as Number = 0;
 
 // Target values for progress calculations
 var gTargetDistance as Number = 150;

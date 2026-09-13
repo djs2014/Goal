@@ -68,26 +68,6 @@ class GoalsView extends WatchUi.DataField {
     function initialize() {
         DataField.initialize();
         initializeArrays();
-
-        $.gEfficiencyFactorTracker.setOnApplyFatiguePenalty(
-            self,
-            :onApplyFatiguePenalty
-        );
-    }
-
-    var mShowFreshnessMessageCounter as Number = 0;
-    var mFresshnessMessage as String = "";
-    function onApplyFatiguePenalty(fatigueFactor as Float) as Void {
-        $.logInfo(["onApplyFatiguePenalty: fatigueFactor:", fatigueFactor]);
-        $.gAnaerobicWork.applyFatiguePenalty(fatigueFactor);
-        mShowFreshnessMessageCounter = 0;
-        if (fatigueFactor < 0.88f) {
-            mFresshnessMessage = "Tired";
-            mShowFreshnessMessageCounter = 5; // Show for 5 seconds
-        } else if (fatigueFactor < 0.95f) {
-            mFresshnessMessage = "Slightly Tired";
-            mShowFreshnessMessageCounter = 5; // Show for 5 seconds
-        }
     }
 
     function initializeArrays() as Void {
@@ -144,9 +124,9 @@ class GoalsView extends WatchUi.DataField {
         mFieldDivider = showFields[4] as Number;
         mFieldShowFocus = showFields[5] == true && $.gFocusFieldCount > 0;
         mFieldShowStamina = SBNone;
-        if ($.gStaminaBarHeight > 0) {
-            mFieldShowStamina = showFields[6] as StaminaBar;
-        }
+        // if ($.gStaminaBarHeight > 0) {
+        //     mFieldShowStamina = showFields[6] as StaminaBar; TODO
+        // }
 
         mProgressFields =
             showFields.slice($.gPreambleFieldCount, null) as Array<FieldType>;
@@ -178,12 +158,6 @@ class GoalsView extends WatchUi.DataField {
             mPauseExtendedCounter = 10;
         }
 
-        // Elapsed time is in milliseconds, convert to seconds for warmup processing
-        var elapsedSeconds = (
-            ($.getActivityValue(info, :elapsedTime, 0) as Number) / 1000
-        ).toNumber();
-        $.gEfficiencyFactorTracker.processWarmup(info, elapsedSeconds);
-
         if (mPaused) {
             mShowDetailsOnPause = true;
             mPauseExtendedCounter = 10;
@@ -211,8 +185,6 @@ class GoalsView extends WatchUi.DataField {
             var power = $.getActivityValue(info, :currentPower, 0) as Number;
             var np = mNormPowerEngine.compute(power);
             mProgress.setNormalizedPower(np);
-
-            $.gAnaerobicWork.updateWPrime(info);
 
             // Calculate for all fieldTypes the value
             mProgress.updateProgressFieldValues(info);
@@ -434,10 +406,10 @@ class GoalsView extends WatchUi.DataField {
 
         var screenW = dc.getWidth();
         var screenH = dc.getHeight();
-        if (mFieldShowStamina != SBNone) {
-            // Reserve space for the stamina bar at the bottom of the screen
-            screenH -= $.gStaminaBarHeight;
-        }
+        // if (mFieldShowStamina != SBNone) {
+        //     // Reserve space for the stamina bar at the bottom of the screen
+        //     screenH -= $.gStaminaBarHeight;
+        // }
 
         // Only defined fields
         var numBars = getValidFieldCount();
@@ -516,21 +488,21 @@ class GoalsView extends WatchUi.DataField {
                 drawBubbleLayout(dc, 1, 1, screenW - 2, screenH - 2);
                 break;
         }
-        if (mFieldShowStamina != SBNone) {
-            drawStaminaProgressBar(
-                dc,
-                0,
-                screenH, // already subtracted the height of the stamina bar from screenH above
-                screenW,
-                $.gStaminaBarHeight,
-                mFieldShowStamina
-            );
-            if (mShowFreshnessMessageCounter > 0) {
-                mShowFreshnessMessageCounter -= 1;
-                // draw the freshness message centered above the stamina bar
-                drawFreshnessMessage(dc, screenH, mFresshnessMessage);
-            }
-        }
+        // if (mFieldShowStamina != SBNone) {
+        //     drawStaminaProgressBar(
+        //         dc,
+        //         0,
+        //         screenH, // already subtracted the height of the stamina bar from screenH above
+        //         screenW,
+        //         $.gStaminaBarHeight,
+        //         mFieldShowStamina
+        //     );
+        //     if (mShowFreshnessMessageCounter > 0) {
+        //         mShowFreshnessMessageCounter -= 1;
+        //         // draw the freshness message centered above the stamina bar
+        //         drawFreshnessMessage(dc, screenH, mFresshnessMessage);
+        //     }
+        // }
     }
 
     //! Render the proportional layout inside a specified bounding box
@@ -2314,150 +2286,7 @@ class GoalsView extends WatchUi.DataField {
         } // mFieldShowLabels || mShowDetailsOnPause)
     }
 
-    hidden function drawFreshnessMessage(
-        dc as Graphics.Dc,
-        posY as Number,
-        freshnessMessage as String
-    ) as Void {
-        if (freshnessMessage.length() == 0) {
-            return;
-        }
-        var font = Graphics.FONT_XTINY;
-        var textWidth = dc.getTextWidthInPixels(freshnessMessage, font);
-        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-        dc.fillRoundedRectangle(
-            (dc.getWidth() - textWidth) / 2 - 4,
-            posY - 2,
-            textWidth + 8,
-            dc.getFontHeight(font) + 4,
-            4
-        );
-
-        var textX = (dc.getWidth() - textWidth) / 2;
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(
-            textX,
-            posY,
-            font,
-            freshnessMessage,
-            Graphics.TEXT_JUSTIFY_LEFT
-        );
-    }
-
-    hidden function drawStaminaProgressBar(
-        dc as Graphics.Dc,
-        barX as Number,
-        barY as Number,
-        barWidth as Number,
-        barHeight as Number,
-        staminaBar as StaminaBar
-    ) as Void {
-        var ratio;
-        var gaugeColor = 0;
-
-        // If in warmup phase (recording base EF)
-        var warmupPhase = !$.gEfficiencyFactorTracker.getHasCalculatedWarmup();
-
-        if (warmupPhase) {
-            // Disable stamina bar and show warmup ratio instead
-            ratio = $.gEfficiencyFactorTracker.getWarmupRatio();
-            gaugeColor = Graphics.COLOR_BLUE;
-        } else if (staminaBar == SBShowStamina) {
-            ratio = $.gAnaerobicWork.getStaminaRatio();
-            gaugeColor = transitionFromTo(
-                255, // Alpha
-                255,
-                23,
-                68, // Red at 0.0 percent
-                0,
-                230,
-                118, // Green at 1.0 percent
-                ratio
-            );
-        } else if (staminaBar == SBShowFatigue) {
-            ratio = $.gAnaerobicWork.getFatigueRatio();
-            gaugeColor = transitionFromTo(
-                255, // Alpha
-                40,
-                160,
-                220, // Cool Slate at 0.0 percent
-                255,
-                50,
-                0, // Fiery Red at 1.0 percent
-                ratio
-            );
-        } else {
-            return;
-        }
-
-        // 2. Draw Trough / Background Track (Dark Gray or Translucent)
-        dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(barX, barY, barWidth, barHeight);
-
-        // 4. Calculate Inner Fill Width
-        var fillWidth = (barWidth * ratio).toNumber();
-
-        // 5. Draw Active Fill Bar
-        if (fillWidth > 0) {
-            dc.setColor(gaugeColor, Graphics.COLOR_TRANSPARENT);
-            dc.fillRectangle(barX, barY, fillWidth, barHeight);
-            if (warmupPhase) {
-                // Draw a subtle diagonal hatch pattern to indicate warmup phase
-                dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-                for (var i = 0; i < fillWidth; i += 4) {
-                    dc.drawLine(barX + i, barY, barX + i - 2, barY + barHeight);
-                }
-            }
-        }
-
-        // 6. Draw Subtle Separator/Border line across top of the bar
-        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-        dc.drawLine(barX, barY, barX + barWidth, barY);
-
-        // 7. Optional Text Centering (If bar height is large enough, e.g. >= 14px)
-        if (
-            barHeight >= 14 &&
-            (mShowDetailsOnPause || mShowDetailsOn0Cadence)
-        ) {
-            // Ratio percentage
-            var staminaText = (ratio * 100).toNumber().format("%d") + " %";
-            if ($.gShowRemainingWPrime) {
-                var remainingWPrime = $.gAnaerobicWork.getWPrimeRemaining();
-                staminaText = remainingWPrime.toNumber().format("%d") + " J";
-            }
-            var textWidth = dc.getTextWidthInPixels(
-                staminaText,
-                Graphics.FONT_XTINY
-            );
-            // Check if gaugeColor hitting the start of the text
-            var textStartX = barX + (barWidth - textWidth) / 2;
-            if (textStartX < barX + fillWidth) {
-                // Text is overlapping the filled portion, so we need to ensure contrast
-                if ($.isColorLight(gaugeColor)) {
-                    dc.setColor(
-                        Graphics.COLOR_BLACK,
-                        Graphics.COLOR_TRANSPARENT
-                    );
-                } else {
-                    dc.setColor(
-                        Graphics.COLOR_WHITE,
-                        Graphics.COLOR_TRANSPARENT
-                    );
-                }
-            } else {
-                // Text is fully on the empty portion, so use default text color
-                dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            }
-
-            dc.drawText(
-                barX + barWidth / 2,
-                barY + barHeight / 2,
-                Graphics.FONT_XTINY,
-                staminaText,
-                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER
-            );
-        }
-    }
+    
 
     hidden var rad2degFactor as Float = 180 / Math.PI; // Conversion factor from radians to degrees
 
@@ -2802,10 +2631,7 @@ class GoalsView extends WatchUi.DataField {
                 return value.format("%.2f"); // Intensity Factor is unitless
             case FTTrainingStressScore:
                 return value.format("%.0f"); // TSS is unitless
-            case FTStamina:
-                return value.format("%.0f") + " %"; // Stamina is a percentage
-            case FTFatigue:
-                return value.format("%.0f") + " %"; // Fatigue is a percentage
+
             case FTWork:
                 return (value / 1000.0f).format("%.1f") + " KJ"; // Is in kilojoules
             default:
@@ -2900,10 +2726,7 @@ class GoalsView extends WatchUi.DataField {
                 return "IF";
             case FTTrainingStressScore:
                 return "TSS";
-            case FTStamina:
-                return "STA";
-            case FTFatigue:
-                return "FAT";
+
             case FTWork:
                 return "WRK";
             default:
@@ -2966,10 +2789,7 @@ class GoalsView extends WatchUi.DataField {
                 return "INTENSITY FACTOR";
             case FTTrainingStressScore:
                 return "TRAINING STRESSSCORE";
-            case FTStamina:
-                return "STAMINA";
-            case FTFatigue:
-                return "FATIGUE";
+
             case FTWork:
                 return "WORK";
             default:

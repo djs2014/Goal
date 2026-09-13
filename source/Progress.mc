@@ -163,10 +163,7 @@ class Progress {
                     (getValueForField(info, fieldType) as Number) /
                     $.gTargetTotalDescent.toFloat()
                 );
-            case FTStamina:
-                return $.gAnaerobicWork.getStaminaRatio();
-            case FTFatigue:
-                return $.gAnaerobicWork.getFatigueRatio();
+
             case FTWork:
                 if ($.gTargetTotalWork == 0) {
                     return 0.0f;
@@ -506,12 +503,8 @@ class Progress {
                 return $.getActivityValue(info, :totalAscent, 0) as Number;
             case FTTotalDescent:
                 return $.getActivityValue(info, :totalDescent, 0) as Number;
-            case FTStamina:
-                return $.gAnaerobicWork.getStaminaRatio() * 100.0f; // Convert to percentage
-            case FTFatigue:
-                return $.gAnaerobicWork.getFatigueRatio() * 100.0f; // Convert to percentage
             case FTWork:
-                return $.gPowerPerSec.getTotalJoules(); // Return total work in joules                
+                return $.gPowerPerSec.getTotalJoules(); // Return total work in joules
             case FTMinutesElapsed:
                 return (
                     ($.getActivityValue(info, :elapsedTime, 0) as Number) /

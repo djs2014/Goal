@@ -73,10 +73,8 @@ class DataFieldSettingsDelegate extends WatchUi.BehaviorDelegate {
 
     mi = new WatchUi.MenuItem("Alerts", null, "alerts", null);
     menu.addItem(mi);
-;
 
-    mi = new WatchUi.MenuItem("Stamina", null, "stamina", null);
-    menu.addItem(mi);
+
 
     mi = new WatchUi.MenuItem("Advanced", null, "advanced", null);
     menu.addItem(mi);
