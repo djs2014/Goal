@@ -24,7 +24,8 @@ class GoalsView extends WatchUi.DataField {
     hidden var mPaused as Boolean = true;
     hidden var mDemoMode as Boolean = false;
     hidden var mPauseExtendedCounter as Number = 10;
-    hidden var mShowDetails as Boolean = false;
+    hidden var mShowDetailsOnPause as Boolean = false;
+    hidden var mShowDetailsOn0Cadence as Boolean = false;
 
     hidden var mHasCadence as Boolean = false;
     hidden var mCadenceZeroCounter as Number = $.gCadenceCounter;
@@ -82,6 +83,8 @@ class GoalsView extends WatchUi.DataField {
     hidden var mFieldShowValues as Boolean = false;
     hidden var mFieldColumnGap as Number = 8;
     hidden var mFieldDivider as Number = 80;
+    hidden var mFieldShowFocus as Boolean = false;
+    hidden var mFieldShowStamina as StaminaBar = SBNone;
 
     function onLayout(dc as Graphics.Dc) as Void {
         mCurrentEdgeField = $.getEdgeField(dc);
@@ -90,35 +93,40 @@ class GoalsView extends WatchUi.DataField {
         if (mCurrentEdgeField == EfOne) {
             showFields =
                 $.getStorageValue("show_one_field", [$.gShowFieldsArraySize]) as
-                Array<Numeric or FieldLayout or Boolean>;
+                Array<Numeric or FieldLayout or Boolean or StaminaBar>;
         } else if (mCurrentEdgeField == EfLarge) {
             showFields =
                 $.getStorageValue("show_large_field", [
                     $.gShowFieldsArraySize,
-                ]) as Array<Numeric or FieldLayout or Boolean>;
+                ]) as Array<Numeric or FieldLayout or Boolean or StaminaBar>;
         } else if (mCurrentEdgeField == EfWide) {
             showFields =
                 $.getStorageValue("show_wide_field", [
                     $.gShowFieldsArraySize,
-                ]) as Array<Numeric or FieldLayout or Boolean>;
+                ]) as Array<Numeric or FieldLayout or Boolean or StaminaBar>;
         } else if (mCurrentEdgeField == EfSmall) {
             showFields =
                 $.getStorageValue("show_small_field", [
                     $.gShowFieldsArraySize,
-                ]) as Array<Numeric or FieldLayout or Boolean>;
+                ]) as Array<Numeric or FieldLayout or Boolean or StaminaBar>;
         } else {
             showFields =
                 $.getStorageValue("show_one_field", [$.gShowFieldsArraySize]) as
-                Array<Numeric or FieldLayout or Boolean>;
+                Array<Numeric or FieldLayout or Boolean or StaminaBar>;
         }
 
-        // $.logInfo(["onLayout: showFields:", showFields]);
+        // $.logInfo(["edgeField:", mCurrentEdgeField, "showFields:", showFields]);
 
         mFieldLayout = showFields[0] as FieldLayout;
         mFieldShowLabels = showFields[1] == true;
         mFieldShowValues = showFields[2] == true;
         mFieldColumnGap = showFields[3] as Number;
         mFieldDivider = showFields[4] as Number;
+        mFieldShowFocus = showFields[5] == true && $.gFocusFieldCount > 0;
+        mFieldShowStamina = SBNone;
+        // if ($.gStaminaBarHeight > 0) {
+        //     mFieldShowStamina = showFields[6] as StaminaBar; TODO
+        // }
 
         mProgressFields =
             showFields.slice($.gPreambleFieldCount, null) as Array<FieldType>;
@@ -128,6 +136,12 @@ class GoalsView extends WatchUi.DataField {
         // Add to maximum size to match mProgressRatios size
         $.ensureArraySize(mProgressFields, $.gMaxProgressColumns, 0);
         // $.logInfo(["onLayout: mProgressFields:", mProgressFields]);
+
+        mColorScheme = $.gColorScheme;
+
+        if (mFieldLayout == FLBubbles) {
+            initBubbleLayout(dc);
+        }
     }
 
     // The given info object contains all the current workout information.
@@ -135,7 +149,7 @@ class GoalsView extends WatchUi.DataField {
     // Note that compute() and onUpdate() are asynchronous, and there is no
     // guarantee that compute() will be called before onUpdate().
     function compute(info as Activity.Info) as Void {
-        if (info has :timerState) {
+        if (info has :timerState && info.timerState != null) {
             mPaused =
                 info.timerState == Activity.TIMER_STATE_PAUSED or
                 info.timerState == Activity.TIMER_STATE_OFF;
@@ -145,11 +159,11 @@ class GoalsView extends WatchUi.DataField {
         }
 
         if (mPaused) {
-            mShowDetails = true;
+            mShowDetailsOnPause = true;
             mPauseExtendedCounter = 10;
         } else if (mPauseExtendedCounter <= 0) {
             mPauseExtendedCounter = 0;
-            mShowDetails = false;
+            mShowDetailsOnPause = false;
         } else {
             mPauseExtendedCounter -= 1;
         }
@@ -193,23 +207,40 @@ class GoalsView extends WatchUi.DataField {
                 if (!mHasCadence) {
                     mHasCadence = cadence > 0;
                 } else {
-                    // If cadence is zero for x consecutive updates, then show details.do {
+                    // If cadence is zero for x consecutive updates, then show details
                     if (cadence == 0) {
-                        mCadenceZeroCounter -= 1;
                         if (mCadenceZeroCounter <= 0) {
-                            mShowDetails = true;
+                            mShowDetailsOn0Cadence = true;
+                            mCadenceZeroCounter = 0;
+                        } else {
+                            mCadenceZeroCounter -= 1;
                         }
                     } else {
-                        mCadenceZeroCounter = $.gCadenceCounter; // reset counter
-                        mShowDetails = false;
+                        // Count towards the gCadenceCounter threshold to reset the counter and hide details
+                        if (mCadenceZeroCounter < $.gCadenceCounter) {
+                            mCadenceZeroCounter += 1;
+                        } else if (mShowDetailsOn0Cadence) {
+                            mShowDetailsOn0Cadence = false;
+                            mCadenceZeroCounter = $.gCadenceCounter; // reset counter
+                        }
                     }
                 }
             }
         }
 
+        // Update the focus fields based on the current progress ratios and user-defined settings
+        setFocusFieldsCount($.gFocusFieldCount, $.gFocusFieldStartAt);
+        if (mFocusFieldsCount > 0) {
+            // Update focus fields based on the current progress ratios
+            updateFocusFields();
+        }
+
         var numBars = mProgressRatios.size();
         for (var i = 0; i < numBars; i++) {
-            mProgressColors[i] = getDynamicColor(mProgressRatios[i]);
+            mProgressColors[i] = getDynamicColor(
+                mProgressRatios[i],
+                mColorScheme
+            );
         }
     }
 
@@ -238,10 +269,10 @@ class GoalsView extends WatchUi.DataField {
         mDemoCounter3 = (mDemoCounter3 + 4).toNumber() % 250;
         mDemoCounter4 = (mDemoCounter4 + 5).toNumber() % 200;
         mDemoCounter5 = (mDemoCounter5 + 6).toNumber() % 200;
-        mDemoCounter6 = (mDemoCounter6 + 7).toNumber() % 200;
+        mDemoCounter6 = (mDemoCounter6 + 7).toNumber() % 300;
         mDemoCounter7 = (mDemoCounter7 + 8).toNumber() % 150;
         mDemoCounter8 = (mDemoCounter8 + 9).toNumber() % 150;
-        mDemoCounter9 = (mDemoCounter9 + 10).toNumber() % 150;
+        mDemoCounter9 = (mDemoCounter9 + 10).toNumber() % 190;
         mDemoCounter10 = (mDemoCounter10 + 11).toNumber() % 150;
 
         mProgressRatios =
@@ -267,6 +298,95 @@ class GoalsView extends WatchUi.DataField {
         return ratio * 100.0f; // Return as percentage
     }
 
+    hidden var mFocusFieldsCount as Number = 3;
+    hidden var mFocusStartAt as Float = 0.8f;
+    hidden var mFocusFields as Array<FieldType> = new Array<
+        FieldType
+    >[mFocusFieldsCount];
+    hidden var mFocusIndices as Array<Number> = new Array<
+        Number
+    >[$.gMaxProgressColumns];
+
+    function setFocusFieldsCount(count as Number, startAt as Float) as Void {
+        var size = mProgressFields.size();
+        if (count > size) {
+            count = size;
+        }
+        mFocusStartAt = startAt;
+        if (count != mFocusFieldsCount) {
+            // Only reallocate if the count has changed
+            mFocusFieldsCount = count;
+            mFocusFields = new Array<FieldType>[mFocusFieldsCount];
+        }
+    }
+    // Get mFocusFieldsCount number of fieldTypes with the highest progress ratios
+    // Only fields that have ratio > mFocusStartAt will be considered for focus
+    // Create a tiny primitive array of indices [0, 1, 2, ...] and sort that
+    // based on the values in mProgressRatios. This keeps the original data intact
+    // and avoids allocating complex objects.Using a simple Insertion Sort for the index map
+    // perfect for $N \le 10$):
+    hidden function updateFocusFields() as Void {
+        // Initialize index map
+        var size = $.gMaxProgressColumns;
+        for (var i = 0; i < size; i++) {
+            mFocusIndices[i] = i;
+        }
+
+        // Simple Insertion Sort (descending based on ratios)
+        for (var i = 1; i < size; i++) {
+            var keyIndex = mFocusIndices[i];
+            var keyValue = mProgressRatios[keyIndex];
+            var j = i - 1;
+
+            while (j >= 0 && mProgressRatios[mFocusIndices[j]] < keyValue) {
+                mFocusIndices[j + 1] = mFocusIndices[j];
+                j--;
+            }
+            mFocusIndices[j + 1] = keyIndex;
+        }
+
+        // mFocusStartAt = 0.0f;
+        // Extract the top mFocusFieldsCount field types
+        // If value is below mFocusStartAt, then skip it and fill the rest with 0
+        for (var i = 0; i < mFocusFieldsCount; i++) {
+            if (mProgressRatios[mFocusIndices[i]] < mFocusStartAt) {
+                mFocusFields[i] = 0;
+            } else {
+                mFocusFields[i] = mProgressFields[mFocusIndices[i]];
+            }
+        }
+
+        // System.println([
+        //     "mFieldShowFocus:",
+        //     mFieldShowFocus,
+        //     "mFocusStartAt:",
+        //     mFocusStartAt,
+        //     "mFocusFieldsCount:",
+        //     mFocusFieldsCount,
+        //     "mFocusFields:",
+        //     mFocusFields,
+        //     "mProgressRatios:",
+        //     mProgressRatios
+        // ]);
+    }
+
+    hidden function isFocusField(fieldType as FieldType) as Boolean {
+        if (
+            !mFieldShowFocus ||
+            mFocusFieldsCount <= 0 ||
+            mFocusFields.size() < mFocusFieldsCount
+        ) {
+            return false;
+        }
+
+        for (var i = 0; i < mFocusFieldsCount; i++) {
+            if (mFocusFields[i] == fieldType) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Display the value you computed here. This will be called
     // once a second when the data field is visible.
     function onUpdate(dc as Graphics.Dc) as Void {
@@ -286,6 +406,10 @@ class GoalsView extends WatchUi.DataField {
 
         var screenW = dc.getWidth();
         var screenH = dc.getHeight();
+        // if (mFieldShowStamina != SBNone) {
+        //     // Reserve space for the stamina bar at the bottom of the screen
+        //     screenH -= $.gStaminaBarHeight;
+        // }
 
         // Only defined fields
         var numBars = getValidFieldCount();
@@ -358,15 +482,27 @@ class GoalsView extends WatchUi.DataField {
                 break;
 
             case FLProportional:
-                drawProportionalGrid(
-                    dc,
-                    1,
-                    1,
-                    dc.getWidth() - 2,
-                    dc.getHeight() - 2
-                );
+                drawProportionalGrid(dc, 1, 1, screenW - 2, screenH - 2);
+                break;
+            case FLBubbles:
+                drawBubbleLayout(dc, 1, 1, screenW - 2, screenH - 2);
                 break;
         }
+        // if (mFieldShowStamina != SBNone) {
+        //     drawStaminaProgressBar(
+        //         dc,
+        //         0,
+        //         screenH, // already subtracted the height of the stamina bar from screenH above
+        //         screenW,
+        //         $.gStaminaBarHeight,
+        //         mFieldShowStamina
+        //     );
+        //     if (mShowFreshnessMessageCounter > 0) {
+        //         mShowFreshnessMessageCounter -= 1;
+        //         // draw the freshness message centered above the stamina bar
+        //         drawFreshnessMessage(dc, screenH, mFresshnessMessage);
+        //     }
+        // }
     }
 
     //! Render the proportional layout inside a specified bounding box
@@ -427,18 +563,22 @@ class GoalsView extends WatchUi.DataField {
 
         var minWidth = dc.getTextWidthInPixels("888", Graphics.FONT_XTINY) + 4;
         var minHeight = dc.getFontHeight(Graphics.FONT_XTINY) + 4;
-        var showLabels = mFieldShowLabels || mShowDetails;
-        var showValues = mFieldShowValues || mShowDetails;
+        var showLabels =
+            mFieldShowLabels || mShowDetailsOnPause || mShowDetailsOn0Cadence;
+        var showValues =
+            mFieldShowValues || mShowDetailsOnPause || mShowDetailsOn0Cadence;
 
         // 2. Iterate and carve out segments
         for (var i = 0; i < count; i++) {
             var index = validIndices[i];
             var currentWeight = ratios[index];
             var fieldType = fieldTypes[index];
-            var label = showLabels ? getFieldLabel(fieldType) : "";
+            var focusField = isFocusField(fieldType);
+            var label =
+                showLabels || focusField ? getFieldLabel(fieldType) : "";
             var color = barColors[index];
             var valueText = "";
-            if (showValues) {
+            if (showValues || focusField) {
                 if (mDemoMode) {
                     valueText = getDemoValue(index).format("%.0f") + " %";
                 } else {
@@ -598,7 +738,7 @@ class GoalsView extends WatchUi.DataField {
 
         // label and valueText (with units)
         var startY = centerY;
-        var isPortrait = sh > sw;
+        var isPortrait = sh >= sw;
         var labelHeight = 0;
         var unitHeight = 0;
         if (hasLabel) {
@@ -616,7 +756,7 @@ class GoalsView extends WatchUi.DataField {
         if (posSpace != null) {
             font = Graphics.FONT_XTINY;
             valueOnly = valueText.substring(0, posSpace);
-            units = valueText.substring(posSpace, null);
+            units = valueText.substring(posSpace + 1, null);
             widthUnits = dc.getTextWidthInPixels(units, font);
             unitHeight = dc.getFontHeight(font);
             hasUnits = units != null && units.length() > 0;
@@ -680,28 +820,6 @@ class GoalsView extends WatchUi.DataField {
         var widthValue = dc.getTextWidthInPixels(valueOnly, fontValue);
 
         if (isPortrait) {
-            // System.println([
-            //     "drawProportionalGrid: Portrait mode",
-            //     "sw:",
-            //     sw,
-            //     "sh:",
-            //     sh,
-            //     "labelHeight:",
-            //     labelHeight,
-            //     "valueHeight:",
-            //     valueHeight,
-            //     "unitHeight:",
-            //     unitHeight,
-            //     "valueOnly:",
-            //     valueOnly,
-            //     "units:",
-            //     units,
-            //     "hasLabel:",
-            //     hasLabel,
-            //     "hasUnits:",
-            //     hasUnits,
-            // ]);
-
             // Draw value and units stacked vertically
             // and only if it fits within the rectangle width:
             // label+value+unit | label | label+value | value+unit | value
@@ -751,26 +869,13 @@ class GoalsView extends WatchUi.DataField {
             return;
         } else {
             // Landscape
-            // System.println([
-            //     "drawProportionalGrid: Landscape mode, labelHeight:",
-            //     labelHeight,
-            //     "valueHeight:",
-            //     valueHeight,
-            //     "unitHeight:",
-            //     unitHeight,
-            //     "valueOnly:",
-            //     valueOnly,
-            //     "units:",
-            //     units,
-            // ]);
-
             if (label != null && label.length() > 0) {
                 dc.drawText(
                     centerX,
                     startY,
                     font,
                     label,
-                    Graphics.TEXT_JUSTIFY_CENTER //| Graphics.TEXT_JUSTIFY_VCENTER
+                    Graphics.TEXT_JUSTIFY_CENTER
                 );
             }
 
@@ -786,12 +891,6 @@ class GoalsView extends WatchUi.DataField {
             // Draw value + units centered horizontally
             var totalWidth = widthValue + widthUnits;
             var startX = centerX - totalWidth / 2;
-            // var justify = Graphics.TEXT_JUSTIFY_LEFT;
-            // if (widthUnits == 0) {
-            //     justify =
-            //         Graphics.TEXT_JUSTIFY_CENTER |
-            //         Graphics.TEXT_JUSTIFY_VCENTER;
-            // }
             dc.drawText(
                 startX,
                 startY + labelHeight,
@@ -843,165 +942,602 @@ class GoalsView extends WatchUi.DataField {
 
     //}
 
-    // Inside your View class...
-    function drawRadialGauges(dc) {
-        var centerX = dc.getWidth() / 2;
-        var centerY = dc.getHeight() / 2;
+    // Configuration Constants
+    private const NUM_BUBBLES = 6;
+    private const EASING_FACTOR = 0.15f; // Smoothness of movement (0.0 - 1.0)
+    private const REPULSION_FACTOR = 0.40f; // Strength of push
+    private var MIN_RADIUS = 8.0f;
+    private var MAX_RADIUS = 28.0f;
 
-        // 1. Define your array of ratios (e.g., 5 metrics)
-        // var ratios = [0.85, 0.42, 1.0, 0.15, 0.67];
-        var ratios = mProgressRatios; // Use the actual progress values from mProgressRatios
-        var numMetrics = ratios.size();
+    private var currentX as Array<Float> =
+        new [$.gMaxProgressColumns] as Array<Float>;
+    private var currentY as Array<Float> =
+        new [$.gMaxProgressColumns] as Array<Float>;
+    private var currentRadius as Array<Float> =
+        new [$.gMaxProgressColumns] as Array<Float>;
 
-        // 2. Center hub styling
-        var hubRadius = 15;
-        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(centerX, centerY, hubRadius);
+    // Animation timer to force screen refreshes
+    private var animationTimer as Toybox.Timer.Timer? = null;
+    private var bubblesInitialized as Boolean = false;
+    hidden function initBubbleLayout(dc as Graphics.Dc) as Void {
+        var screenH = dc.getHeight();
+        if (mFieldShowStamina != SBNone) {
+            // Reserve space for the stamina bar at the bottom of the screen
+            screenH -= $.gStaminaBarHeight;
+        }
+        MIN_RADIUS =
+            (dc.getTextWidthInPixels("888", Graphics.FONT_XTINY) + 4) / 2.0f;
+        MAX_RADIUS = (screenH / 3.0f).toFloat();
+        if (bubblesInitialized) {
+            return;
+        }
 
-        // 3. Spacing setup
-        var baseRadius = hubRadius + 12; // Start just outside the hub
-        var ringSpacing = 16; // Distance between each arc layer
-        var dotRadius = 4; // Size of the indicator circle at the end
+        // Seed initial positions so they don't all pop in at (0,0)
+        for (var i = 0; i < $.gMaxProgressColumns; i++) {
+            currentX[i] = 0.0f;
+            currentY[i] = screenH - MIN_RADIUS; // Start near bottom assuming standard screen
+            currentRadius[i] = MIN_RADIUS;
+        }
+        bubblesInitialized = true;
+        // if (animationTimer == null) {
 
-        // Define the sweep direction (e.g., from 180° clockwise to 0°)
-        var startAngleDeg = 180;
-        var maxSweepDeg = 180; // A half-circle gauge. Change to 360 for full circles.
+        // Start a fast timer (e.g., ~30 FPS / 33ms) to drive fluid animation.
+        // Note: Check Garmin device compatibility; some older devices restrict background animation rates.
+        // animationTimer = new Toybox.Timer.Timer();
+        // animationTimer.start(method(:onTimerTick), 33, true);
+        // }
+    }
 
-        for (var i = 0; i < numMetrics; i++) {
-            var colorRatio = mProgressColors[i]; // Use the color corresponding to this metric
-            var ratio = ratios[i];
+    // Force a redraw on every timer tick
+    // function onTimerTick() as Void {
+    //     WatchUi.requestUpdate();
+    // }
+    function drawBubbleLayout(
+        dc as Graphics.Dc,
+        x as Number,
+        y as Number,
+        w as Number,
+        h as Number
+    ) as Void {
+        var width = w.toFloat();
+        var height = h.toFloat();
 
-            // Ensure ratio stays within bounds
-            if (ratio > 1.0) {
-                ratio = 1.0;
+        // --- CROWD SCALING PRE-PASS ---
+        // Dynamically shrink ALL bubbles when multiple circles have high ratios
+        var totalTargetRadius = 0.0f;
+        var activeCount = 0;
+
+        for (var i = 0; i < $.gMaxProgressColumns; i++) {
+            if (mProgressFields[i] != FTUnknown) {
+                var ratio = mProgressRatios[i];
+                var baseTargetRad =
+                    MIN_RADIUS + ratio * (MAX_RADIUS - MIN_RADIUS);
+                totalTargetRadius += baseTargetRad;
+                activeCount++;
             }
-            if (ratio < 0.0) {
-                ratio = 0.0;
+        }
+
+        // Vertical space budget (e.g., 65% of screen height) to trigger group shrinking
+        var verticalBudget = height * 0.65f;
+        var scaleModifier = 1.0f;
+
+        if (totalTargetRadius > verticalBudget && activeCount > 1) {
+            scaleModifier = verticalBudget / totalTargetRadius;
+            if (scaleModifier < 0.45f) {
+                scaleModifier = 0.45f; // Protect minimum text readability bounds
+            }
+        }
+
+        // --- STEP 1: RESOLVE SIZE & HORIZONTAL HOME / VERTICAL BUOYANCY ARCS ---
+        for (var i = 0; i < $.gMaxProgressColumns; i++) {
+            if (mProgressFields[i] == FTUnknown) {
+                currentRadius[i] =
+                    currentRadius[i] +
+                    (0.0f - currentRadius[i]) * EASING_FACTOR;
+                currentY[i] =
+                    currentY[i] + (height - currentY[i]) * EASING_FACTOR;
+                continue;
             }
 
-            // Calculate the unique radius for this specific layer
-            var currentRadius = baseRadius + i * ringSpacing;
+            var ratio = mProgressRatios[i];
 
-            // Calculate the end angle in degrees for dc.drawArc
-            // Because Garmin arcs go counter-clockwise, subtracting the sweep
-            // makes the arc grow clockwise from the left (180°).
-            var endAngleDeg = startAngleDeg - ratio * maxSweepDeg;
+            // 1a. Calculate current frame allowed dynamic radius
+            var allowedMaxRadius =
+                MIN_RADIUS + scaleModifier * (MAX_RADIUS - MIN_RADIUS);
+            var targetRad =
+                MIN_RADIUS + ratio * (allowedMaxRadius - MIN_RADIUS);
+            currentRadius[i] =
+                currentRadius[i] +
+                (targetRad - currentRadius[i]) * EASING_FACTOR;
 
-            // --- Step A: Draw the Arc ---
-            dc.setPenWidth(2); // Adjust thickness as needed
-            dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-            // Optional: Draw a faint background track for context
-            dc.drawArc(
-                centerX,
-                centerY,
-                currentRadius,
-                Graphics.ARC_CLOCKWISE,
-                startAngleDeg,
-                startAngleDeg - maxSweepDeg
-            );
+            // 1b. Guide X to its native horizontal home lane
+            var spreadWidth = width * 0.85f;
+            var leftBound = (width - spreadWidth) / 2.0f;
+            var homeX =
+                leftBound +
+                (i.toFloat() / ($.gMaxProgressColumns - 1).toFloat()) *
+                    spreadWidth;
+            currentX[i] = currentX[i] + (homeX - currentX[i]) * 0.05f; // Mild tracking speed lets physics take over
 
-            dc.setPenWidth(4); // Adjust thickness as needed
-            dc.setColor(colorRatio, Graphics.COLOR_TRANSPARENT); // Use the color corresponding to this metric
-            if (ratio > 0) {
-                dc.drawArc(
-                    centerX,
-                    centerY,
-                    currentRadius,
-                    Graphics.ARC_CLOCKWISE,
-                    startAngleDeg,
-                    endAngleDeg
+            // 1c. Upward Buoyancy Force (Instead of rigid target assignment)
+            // Instead of overriding Y completely, we see where it wants to sit based on ratio,
+            // and gently float it up or down toward that zone, allowing collisions to alter the true path.
+            var targetY = height - ratio * height;
+            if (ratio > 1.0f) {
+                targetY = currentRadius[i]; // Stay capped at the top boundary
+            } else if (ratio == 0.0f) {
+                targetY = height - currentRadius[i]; // Bottom floor
+            }
+
+            // Apply buoyancy vector drift rather than snapping
+            currentY[i] = currentY[i] + (targetY - currentY[i]) * 0.08f;
+        }
+
+        // --- STEP 2: MULTI-PASS 2D VECTOR REPULSION (Solves Grouping) ---
+        // Running physics twice per render frame completely eliminates grouping deadlocks
+        // and instantly flings smaller circles downwards or outwards from behind large ones.
+        for (var pass = 0; pass < 2; pass++) {
+            for (var i = 0; i < $.gMaxProgressColumns; i++) {
+                if (mProgressFields[i] == FTUnknown) {
+                    continue;
+                }
+
+                for (var j = i + 1; j < $.gMaxProgressColumns; j++) {
+                    if (mProgressFields[j] == FTUnknown) {
+                        continue;
+                    }
+
+                    var dx = currentX[i] - currentX[j];
+                    var dy = currentY[i] - currentY[j];
+
+                    var distanceSq = dx * dx + dy * dy;
+                    var combinedRadius = currentRadius[i] + currentRadius[j];
+                    var combinedRadiusSq = combinedRadius * combinedRadius;
+
+                    if (distanceSq < combinedRadiusSq) {
+                        var distance = Math.sqrt(distanceSq);
+
+                        // Symmetry breaker if circles share exact identical positions
+                        if (distance == 0.0f) {
+                            distance = 1.0f;
+                            dx = i % 2 == 0 ? 2.0f : -2.0f;
+                            dy = 1.0f;
+                        }
+
+                        var overlap = combinedRadius - distance;
+
+                        // Calculate directional physics impact vectors
+                        var forceX =
+                            (dx / distance) * overlap * REPULSION_FACTOR;
+                        var forceY =
+                            (dy / distance) * overlap * REPULSION_FACTOR;
+
+                        // Distribute the pushing forces cleanly across both coordinates
+                        currentX[i] += forceX;
+                        currentY[i] += forceY;
+
+                        currentX[j] -= forceX;
+                        currentY[j] -= forceY;
+                    }
+                }
+            }
+
+            // Enforce screen border boundaries *during* physics loops so circles don't bounce out of view
+            for (var i = 0; i < $.gMaxProgressColumns; i++) {
+                if (mProgressFields[i] == FTUnknown) {
+                    continue;
+                }
+                var rad = currentRadius[i];
+
+                if (currentX[i] < rad) {
+                    currentX[i] = rad;
+                }
+                if (currentX[i] > width - rad) {
+                    currentX[i] = width - rad;
+                }
+                if (currentY[i] < rad) {
+                    currentY[i] = rad;
+                }
+                if (currentY[i] > height - rad) {
+                    currentY[i] = height - rad;
+                }
+            }
+        }
+
+        // --- STEP 3: DUAL PASS RENDER ARCHITECTURE ---
+        // Background layer: Draw big dominant circles first
+        for (var i = 0; i < $.gMaxProgressColumns; i++) {
+            if (mProgressRatios[i] < 0.6f) {
+                continue;
+            }
+            drawSingleBubble(dc, i, width.toNumber(), height.toNumber());
+        }
+
+        // Foreground layer: Draw smaller fields floating clearly on top
+        for (var i = 0; i < $.gMaxProgressColumns; i++) {
+            if (mProgressRatios[i] >= 0.6f) {
+                continue;
+            }
+            drawSingleBubble(dc, i, width.toNumber(), height.toNumber());
+        }
+    }
+
+    function drawSingleBubble(
+        dc as Graphics.Dc,
+        index as Number,
+        width as Number,
+        height as Number
+    ) as Void {
+        if (
+            mProgressFields[index] == FTUnknown &&
+            currentRadius[index] < 1.0f
+        ) {
+            return; // Skip empty bubbles
+        }
+
+        var bubbleRadius = currentRadius[index];
+        var bubbleX = currentX[index];
+        var bubbleY = currentY[index];
+
+        // Bound containment
+        if (bubbleX < bubbleRadius) {
+            bubbleX = bubbleRadius;
+        }
+        if (bubbleX > width - bubbleRadius) {
+            bubbleX = width - bubbleRadius;
+        }
+        if (bubbleY < bubbleRadius) {
+            bubbleY = bubbleRadius;
+        }
+        if (bubbleY > height - bubbleRadius) {
+            bubbleY = height - bubbleRadius;
+        }
+
+        // Draw bubble body
+        var bubbleColor = mProgressColors[index];
+        dc.setColor(bubbleColor, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(
+            bubbleX.toNumber(),
+            bubbleY.toNumber(),
+            bubbleRadius.toNumber()
+        );
+
+        // Accent ring
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(
+            bubbleX.toNumber(),
+            bubbleY.toNumber(),
+            bubbleRadius.toNumber()
+        );
+
+        var fieldType = mProgressFields[index];
+        var focusField = isFocusField(fieldType);
+        var showLabels =
+            mFieldShowLabels ||
+            mShowDetailsOnPause ||
+            mShowDetailsOn0Cadence ||
+            focusField;
+        var showValues =
+            mFieldShowValues ||
+            mShowDetailsOnPause ||
+            mShowDetailsOn0Cadence ||
+            focusField;
+        if (!showLabels && !showValues) {
+            return; // No text to render
+        }
+        var label = showLabels ? getFieldLabel(fieldType) : "";
+        var valueText = "";
+        if (showValues) {
+            if (mDemoMode) {
+                valueText = getDemoValue(index).format("%.0f") + " %";
+            } else {
+                valueText = getFormattedValue(
+                    mProgress.getProgressFieldValue(fieldType),
+                    fieldType,
+                    true
                 );
             }
-            dc.setPenWidth(1); // Reset pen width to default
-
-            // --- Step B: Calculate and Draw the Terminal Dot ---
-            // Convert the final degree angle to Radians for standard Math functions
-            var angleRad = endAngleDeg * (Math.PI / 180.0);
-
-            // Calculate X and Y offsets (negating Y because screen coordinates go down)
-            var dotX = centerX + currentRadius * Math.cos(angleRad);
-            var dotY = centerY - currentRadius * Math.sin(angleRad);
-
-            // Draw the small circle at the end of the arc
-            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-            dc.fillCircle(dotX.toNumber(), dotY.toNumber(), dotRadius);
         }
-    }
 
-    function drawTriangleGauges(dc) {
-        var width = dc.getWidth();
-        var height = dc.getHeight();
-        var centerX = width / 2;
-        var centerY = height / 2;
+        var hasLabel = label.length() > 0;
+        var hasValue = valueText.length() > 0;
+        if (!hasLabel && !hasValue) {
+            return; // Nothing to draw
+        }
 
-        // 1. Setup your metrics (0.0 to 1.0)
-        // var ratios = [0.8, 0.5, 0.9, 0.3, 0.7, 0.4, 1.0, 0.2, 0.6, 0.95];
-        var ratios = mProgressRatios; // Use the actual progress values from mProgressRatios
-        var numMetrics = ratios.size();
-
-        System.println(["drawTriangleGauges: ratios:", ratios]);
-        // Calculate the angular width of each slice (in Radians)
-        var angleStep = (2 * Math.PI) / numMetrics;
-
-        // 2. Loop through each metric segment
-        for (var i = 0; i < numMetrics; i++) {
-            var colorRatio = mProgressColors[i]; // Use the color corresponding to this metric
-            var ratio = ratios[i];
-
-            // Target angles for the boundaries of this specific slice
-            var startAngle = i * angleStep;
-            var endAngle = (i + 1) * angleStep;
-
-            // 3. Find the maximum rectangular boundary distance for both angles
-            // This scales the circular distribution into a perfect outer rectangle.
-            var maxRadiusStart = getRectRadius(startAngle, width, height);
-            var maxRadiusEnd = getRectRadius(endAngle, width, height);
-
-            // Scale the radius dynamically by the metric's ratio
-            var currentRadiusStart = maxRadiusStart * ratio;
-            var currentRadiusEnd = maxRadiusEnd * ratio;
-
-            // 4. Calculate the two outer vertex points of the triangle
-            var pt1X = centerX + currentRadiusStart * Math.cos(startAngle);
-            var pt1Y = centerY - currentRadiusStart * Math.sin(startAngle); // Negate Y
-
-            var pt2X = centerX + currentRadiusEnd * Math.cos(endAngle);
-            var pt2Y = centerY - currentRadiusEnd * Math.sin(endAngle); // Negate Y
-
-            // 5. Draw the metric triangle
-            // Vertex 0 is always the center hub (centerX, centerY)
-            dc.setColor(colorRatio, Graphics.COLOR_TRANSPARENT);
-            dc.fillPolygon([
-                [centerX, centerY],
-                [pt1X.toNumber(), pt1Y.toNumber()],
-                [pt2X.toNumber(), pt2Y.toNumber()],
-            ]);
-
-            // Optional: Draw a thin wireframe border around the slices for definition
+        if ($.isColorLight(bubbleColor)) {
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-            dc.drawLine(centerX, centerY, pt1X.toNumber(), pt1Y.toNumber());
-            dc.drawLine(
-                pt1X.toNumber(),
-                pt1Y.toNumber(),
-                pt2X.toNumber(),
-                pt2Y.toNumber()
+        } else {
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        }
+
+        var font = Graphics.FONT_XTINY;
+        var centerX = bubbleX.toNumber();
+        var centerY = bubbleY.toNumber();
+        if (!hasValue) {
+            if (bubbleRadius > 12.0f) {
+                // Render text only if the bubble is big enough to display it cleanly
+                // Only label to show, center it vertically and horizontally
+                dc.drawText(
+                    centerX,
+                    centerY,
+                    font,
+                    label,
+                    Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER
+                );
+            }
+            return;
+        }
+
+        // label and valueText (with units)
+        var startY = centerY;
+
+        var labelHeight = 0;
+        var unitHeight = 0;
+        if (hasLabel) {
+            labelHeight = dc.getFontHeight(font);
+        }
+
+        var widthUnits = 0;
+        var units = "";
+        var hasUnits = false;
+        var valueOnly = valueText;
+        // split to allow for different font sizes
+        // number<space>units
+        var posSpace = valueText.find(" ");
+        if (posSpace != null) {
+            font = Graphics.FONT_XTINY;
+            valueOnly = valueText.substring(0, posSpace);
+            units = valueText.substring(posSpace + 1, null);
+            widthUnits = dc.getTextWidthInPixels(units, font);
+            unitHeight = dc.getFontHeight(font);
+            hasUnits = units != null && units.length() > 0;
+        }
+
+        // Same logic as drawSegment portrait.
+        var bubbleHeight = (2 * bubbleRadius - 4).toNumber();
+        var bubbleWidth = (2 * bubbleRadius - 4).toNumber();
+        var fontValue =
+            $.getMatchingFont(
+                dc,
+                mFontsNumbers,
+                bubbleHeight - 4 - labelHeight - unitHeight,
+                bubbleWidth - 4,
+                valueText
+            ) as Graphics.FontType;
+        var valueHeight = dc.getFontHeight(fontValue);
+
+        // Draw label, value and units stacked vertically
+        startY = centerY - (labelHeight + valueHeight + unitHeight) / 2;
+        if (bubbleHeight < labelHeight + valueHeight + unitHeight) {
+            // Label doesn't fit, so remove it and center the value and units text vertically
+            label = null;
+            labelHeight = 0;
+            hasLabel = false;
+            startY = centerY - (valueHeight + unitHeight) / 2;
+        }
+        if (bubbleHeight < valueHeight + unitHeight) {
+            // Units don't fit, so remove them and center the value text vertically
+            units = null;
+            unitHeight = 0;
+            hasUnits = false;
+            startY = centerY - valueHeight / 2;
+        }
+
+        var widthValue = dc.getTextWidthInPixels(valueOnly, fontValue);
+
+        // Draw value and units stacked vertically
+        // and only if it fits within the rectangle width:
+        // label+value+unit | label | label+value | value+unit | value
+
+        // First do the checks
+        if (widthValue >= bubbleWidth - 4) {
+            // Truncate the value text to fit within the available width
+            valueOnly = truncateDecimals(
+                dc,
+                valueOnly,
+                fontValue,
+                bubbleWidth - 4
+            );
+            widthValue = dc.getTextWidthInPixels(valueOnly, fontValue);
+        }
+        // Will value fit?
+        hasValue = widthValue < bubbleWidth - 4;
+        // Will units fit?
+        hasUnits = hasValue && hasUnits && widthUnits < bubbleWidth - 4;
+        // Adjust the label position based on whether value and units were drawn
+        valueHeight = hasValue ? valueHeight : 0;
+        unitHeight = hasUnits ? unitHeight : 0;
+        startY = centerY - (labelHeight + valueHeight + unitHeight) / 2;
+
+        if (hasLabel) {
+            dc.drawText(
+                centerX,
+                startY,
+                font,
+                label,
+                Graphics.TEXT_JUSTIFY_CENTER //| Graphics.TEXT_JUSTIFY_VCENTER
             );
         }
+        if (hasValue) {
+            dc.drawText(
+                centerX,
+                startY + labelHeight,
+                fontValue,
+                valueOnly,
+                Graphics.TEXT_JUSTIFY_CENTER //| Graphics.TEXT_JUSTIFY_VCENTER
+            );
+            if (hasUnits) {
+                dc.drawText(
+                    centerX,
+                    startY + labelHeight + valueHeight,
+                    font,
+                    units,
+                    Graphics.TEXT_JUSTIFY_CENTER //| Graphics.TEXT_JUSTIFY_VCENTER
+                );
+            }
+        }
     }
+
+    // Inside your View class...
+    // function drawRadialGauges(dc) {
+    //     var centerX = dc.getWidth() / 2;
+    //     var centerY = dc.getHeight() / 2;
+
+    //     // 1. Define your array of ratios (e.g., 5 metrics)
+    //     // var ratios = [0.85, 0.42, 1.0, 0.15, 0.67];
+    //     var ratios = mProgressRatios; // Use the actual progress values from mProgressRatios
+    //     var numMetrics = ratios.size();
+
+    //     // 2. Center hub styling
+    //     var hubRadius = 15;
+    //     dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+    //     dc.fillCircle(centerX, centerY, hubRadius);
+
+    //     // 3. Spacing setup
+    //     var baseRadius = hubRadius + 12; // Start just outside the hub
+    //     var ringSpacing = 16; // Distance between each arc layer
+    //     var dotRadius = 4; // Size of the indicator circle at the end
+
+    //     // Define the sweep direction (e.g., from 180° clockwise to 0°)
+    //     var startAngleDeg = 180;
+    //     var maxSweepDeg = 180; // A half-circle gauge. Change to 360 for full circles.
+
+    //     for (var i = 0; i < numMetrics; i++) {
+    //         var colorRatio = mProgressColors[i]; // Use the color corresponding to this metric
+    //         var ratio = ratios[i];
+
+    //         // Ensure ratio stays within bounds
+    //         if (ratio > 1.0) {
+    //             ratio = 1.0;
+    //         }
+    //         if (ratio < 0.0) {
+    //             ratio = 0.0;
+    //         }
+
+    //         // Calculate the unique radius for this specific layer
+    //         var currentRadius = baseRadius + i * ringSpacing;
+
+    //         // Calculate the end angle in degrees for dc.drawArc
+    //         // Because Garmin arcs go counter-clockwise, subtracting the sweep
+    //         // makes the arc grow clockwise from the left (180°).
+    //         var endAngleDeg = startAngleDeg - ratio * maxSweepDeg;
+
+    //         // --- Step A: Draw the Arc ---
+    //         dc.setPenWidth(2); // Adjust thickness as needed
+    //         dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+    //         // Optional: Draw a faint background track for context
+    //         dc.drawArc(
+    //             centerX,
+    //             centerY,
+    //             currentRadius,
+    //             Graphics.ARC_CLOCKWISE,
+    //             startAngleDeg,
+    //             startAngleDeg - maxSweepDeg
+    //         );
+
+    //         dc.setPenWidth(4); // Adjust thickness as needed
+    //         dc.setColor(colorRatio, Graphics.COLOR_TRANSPARENT); // Use the color corresponding to this metric
+    //         if (ratio > 0) {
+    //             dc.drawArc(
+    //                 centerX,
+    //                 centerY,
+    //                 currentRadius,
+    //                 Graphics.ARC_CLOCKWISE,
+    //                 startAngleDeg,
+    //                 endAngleDeg
+    //             );
+    //         }
+    //         dc.setPenWidth(1); // Reset pen width to default
+
+    //         // --- Step B: Calculate and Draw the Terminal Dot ---
+    //         // Convert the final degree angle to Radians for standard Math functions
+    //         var angleRad = endAngleDeg * (Math.PI / 180.0);
+
+    //         // Calculate X and Y offsets (negating Y because screen coordinates go down)
+    //         var dotX = centerX + currentRadius * Math.cos(angleRad);
+    //         var dotY = centerY - currentRadius * Math.sin(angleRad);
+
+    //         // Draw the small circle at the end of the arc
+    //         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+    //         dc.fillCircle(dotX.toNumber(), dotY.toNumber(), dotRadius);
+    //     }
+    // }
+
+    // function drawTriangleGauges(dc) {
+    //     var width = dc.getWidth();
+    //     var height = dc.getHeight();
+    //     var centerX = width / 2;
+    //     var centerY = height / 2;
+
+    //     // 1. Setup your metrics (0.0 to 1.0)
+    //     // var ratios = [0.8, 0.5, 0.9, 0.3, 0.7, 0.4, 1.0, 0.2, 0.6, 0.95];
+    //     var ratios = mProgressRatios; // Use the actual progress values from mProgressRatios
+    //     var numMetrics = ratios.size();
+
+    //     System.println(["drawTriangleGauges: ratios:", ratios]);
+    //     // Calculate the angular width of each slice (in Radians)
+    //     var angleStep = (2 * Math.PI) / numMetrics;
+
+    //     // 2. Loop through each metric segment
+    //     for (var i = 0; i < numMetrics; i++) {
+    //         var colorRatio = mProgressColors[i]; // Use the color corresponding to this metric
+    //         var ratio = ratios[i];
+
+    //         // Target angles for the boundaries of this specific slice
+    //         var startAngle = i * angleStep;
+    //         var endAngle = (i + 1) * angleStep;
+
+    //         // 3. Find the maximum rectangular boundary distance for both angles
+    //         // This scales the circular distribution into a perfect outer rectangle.
+    //         var maxRadiusStart = getRectRadius(startAngle, width, height);
+    //         var maxRadiusEnd = getRectRadius(endAngle, width, height);
+
+    //         // Scale the radius dynamically by the metric's ratio
+    //         var currentRadiusStart = maxRadiusStart * ratio;
+    //         var currentRadiusEnd = maxRadiusEnd * ratio;
+
+    //         // 4. Calculate the two outer vertex points of the triangle
+    //         var pt1X = centerX + currentRadiusStart * Math.cos(startAngle);
+    //         var pt1Y = centerY - currentRadiusStart * Math.sin(startAngle); // Negate Y
+
+    //         var pt2X = centerX + currentRadiusEnd * Math.cos(endAngle);
+    //         var pt2Y = centerY - currentRadiusEnd * Math.sin(endAngle); // Negate Y
+
+    //         // 5. Draw the metric triangle
+    //         // Vertex 0 is always the center hub (centerX, centerY)
+    //         dc.setColor(colorRatio, Graphics.COLOR_TRANSPARENT);
+    //         dc.fillPolygon([
+    //             [centerX, centerY],
+    //             [pt1X.toNumber(), pt1Y.toNumber()],
+    //             [pt2X.toNumber(), pt2Y.toNumber()],
+    //         ]);
+
+    //         // Optional: Draw a thin wireframe border around the slices for definition
+    //         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+    //         dc.drawLine(centerX, centerY, pt1X.toNumber(), pt1Y.toNumber());
+    //         dc.drawLine(
+    //             pt1X.toNumber(),
+    //             pt1Y.toNumber(),
+    //             pt2X.toNumber(),
+    //             pt2Y.toNumber()
+    //         );
+    //     }
+    // }
 
     // --- Helper: Intersection of an angle with a bounding rectangle ---
     // This projects a circle outward until it flush-fits a rectangle
-    function getRectRadius(angle, w, h) {
-        var absCos = Math.cos(angle).abs();
-        var absSin = Math.sin(angle).abs();
+    // function getRectRadius(angle, w, h) {
+    //     var absCos = Math.cos(angle).abs();
+    //     var absSin = Math.sin(angle).abs();
 
-        // Determine if the ray hits the top/bottom or left/right walls first
-        if ((w / 2.0) * absSin <= (h / 2.0) * absCos) {
-            return w / 2.0 / absCos;
-        } else {
-            return h / 2.0 / absSin;
-        }
-    }
+    //     // Determine if the ray hits the top/bottom or left/right walls first
+    //     if ((w / 2.0) * absSin <= (h / 2.0) * absCos) {
+    //         return w / 2.0 / absCos;
+    //     } else {
+    //         return h / 2.0 / absSin;
+    //     }
+    // }
 
     // --- Helper: Cycle colors for visual distinction ---
     function getMetricColor(index) {
@@ -1020,7 +1556,301 @@ class GoalsView extends WatchUi.DataField {
         return colors[index % colors.size()];
     }
 
-    function getDynamicColor(progress as Float?) as Graphics.ColorType {
+    hidden var mColorScheme as ColorScheme = SCHEME_CLASSIC;
+
+    function getDynamicColor(
+        progress as Float?,
+        scheme as ColorScheme
+    ) as Graphics.ColorType {
+        if (progress == null) {
+            progress = 0.0f;
+        }
+
+        // Exact milestone snap-points for a clean 0.5-second glance on the bike
+        if (progress >= 0.98f && progress <= 1.02f) {
+            switch (scheme) {
+                case SCHEME_INFRARED:
+                    return 0x00ff00; // Solid Bright Green at target
+                case SCHEME_CYBERPUNK:
+                    return 0x00ffd2; // Solid Electric Cyan at target
+                case SCHEME_PODIUM:
+                    return 0xffd700; // Solid Gold at target
+                case SCHEME_PASTEL:
+                    return 0xf4f4f6; // Clean, soft off-white
+                default:
+                    return 0xffd700; // Classic Gold
+            }
+        }
+
+        // --- PHASE 1: 0% to 50% ---
+        if (progress <= 0.5f) {
+            var factor = progress / 0.5f;
+            switch (scheme) {
+                case SCHEME_INFRARED:
+                    // Charcoal/Dark Grey [70, 73, 76] to Teal Blue [0, 140, 160]
+                    return $.transitionFromTo(
+                        255,
+                        70,
+                        73,
+                        76,
+                        0,
+                        140,
+                        160,
+                        factor
+                    );
+                case SCHEME_CYBERPUNK:
+                    // Deep Midnight Navy [10, 25, 60] to Electric Cyan [0, 210, 255]
+                    return $.transitionFromTo(
+                        255,
+                        10,
+                        25,
+                        60,
+                        0,
+                        210,
+                        255,
+                        factor
+                    );
+                case SCHEME_PODIUM:
+                    // Dull Copper [120, 70, 45] to Bright Bronze/Copper [190, 115, 65]
+                    return $.transitionFromTo(
+                        255,
+                        120,
+                        70,
+                        45,
+                        190,
+                        115,
+                        65,
+                        factor
+                    );
+                case SCHEME_PASTEL:
+                    // Soft Slate Grey [215, 218, 222] to Powder Blue [190, 210, 230]
+                    return $.transitionFromTo(
+                        255,
+                        215,
+                        218,
+                        222,
+                        190,
+                        210,
+                        230,
+                        factor
+                    );
+                default: // CLASSIC
+                    // Blue [0, 0, 255] to Green [0, 255, 0]
+                    return $.transitionFromTo(
+                        255,
+                        0,
+                        0,
+                        255,
+                        0,
+                        255,
+                        0,
+                        factor
+                    );
+            }
+        }
+
+        // --- PHASE 2: 50% to 100% ---
+        else if (progress <= 1.0f) {
+            var factor = (progress - 0.5f) / 0.5f;
+            switch (scheme) {
+                case SCHEME_INFRARED:
+                    // Teal Blue [0, 140, 160] to Pure Green [0, 255, 0]
+                    return $.transitionFromTo(
+                        255,
+                        0,
+                        140,
+                        160,
+                        0,
+                        255,
+                        0,
+                        factor
+                    );
+                case SCHEME_CYBERPUNK:
+                    // Electric Cyan [0, 210, 255] to Acid Lime Green [150, 255, 0]
+                    return $.transitionFromTo(
+                        255,
+                        0,
+                        210,
+                        255,
+                        150,
+                        255,
+                        0,
+                        factor
+                    );
+                case SCHEME_PODIUM:
+                    // Bronze [190, 115, 65] to Sleek Chrome/Silver [210, 215, 220]
+                    return $.transitionFromTo(
+                        255,
+                        190,
+                        115,
+                        65,
+                        210,
+                        215,
+                        220,
+                        factor
+                    );
+                case SCHEME_PASTEL:
+                    // Powder Blue [190, 210, 230] to Pale Mint/Sage [190, 225, 205]
+                    return $.transitionFromTo(
+                        255,
+                        190,
+                        210,
+                        230,
+                        190,
+                        225,
+                        205,
+                        factor
+                    );
+                default: // CLASSIC
+                    // Green [0, 255, 0] to Bright Gold/Yellow [255, 215, 0]
+                    return $.transitionFromTo(
+                        255,
+                        0,
+                        255,
+                        0,
+                        255,
+                        215,
+                        0,
+                        factor
+                    );
+            }
+        }
+
+        // --- PHASE 3: 100% to 200% ---
+        else if (progress <= 2.0f) {
+            var factor = (progress - 1.0f) / 1.0f;
+            if (factor > 1.0f) {
+                factor = 1.0f;
+            }
+
+            switch (scheme) {
+                case SCHEME_INFRARED:
+                    // Pure Green [0, 255, 0] to Neon Safety Orange [255, 110, 0]
+                    return $.transitionFromTo(
+                        255,
+                        0,
+                        255,
+                        0,
+                        255,
+                        110,
+                        0,
+                        factor
+                    );
+                case SCHEME_CYBERPUNK:
+                    // Acid Lime Green [150, 255, 0] to Neon Hot Pink [255, 0, 130]
+                    return $.transitionFromTo(
+                        255,
+                        150,
+                        255,
+                        0,
+                        255,
+                        0,
+                        130,
+                        factor
+                    );
+                case SCHEME_PODIUM:
+                    // Silver [210, 215, 220] to Bright Trophy Gold [255, 215, 0]
+                    return $.transitionFromTo(
+                        255,
+                        210,
+                        215,
+                        220,
+                        255,
+                        215,
+                        0,
+                        factor
+                    );
+                case SCHEME_PASTEL:
+                    // Pale Mint [190, 225, 205] to Creamy Peach/Chalky Coral [245, 205, 190]
+                    return $.transitionFromTo(
+                        255,
+                        190,
+                        225,
+                        205,
+                        245,
+                        205,
+                        190,
+                        factor
+                    );
+                default: // CLASSIC
+                    // Gold [255, 215, 0] to Dark Red [139, 0, 0]
+                    return $.transitionFromTo(
+                        255,
+                        255,
+                        215,
+                        0,
+                        139,
+                        0,
+                        0,
+                        factor
+                    );
+            }
+        }
+
+        // --- PHASE 4: Beyond 200% ---
+        else {
+            var factor = (progress - 2.0f) / 1.0f;
+            if (factor > 1.0f) {
+                factor = 1.0f;
+            }
+
+            switch (scheme) {
+                case SCHEME_INFRARED:
+                    // Neon Safety Orange [255, 110, 0] to Deep Violet/Burnt Magenta [90, 0, 80]
+                    return $.transitionFromTo(
+                        255,
+                        255,
+                        110,
+                        0,
+                        90,
+                        0,
+                        80,
+                        factor
+                    );
+                case SCHEME_CYBERPUNK:
+                    // Neon Hot Pink [255, 0, 130] to Hyper White [255, 255, 255]
+                    return $.transitionFromTo(
+                        255,
+                        255,
+                        0,
+                        130,
+                        255,
+                        255,
+                        255,
+                        factor
+                    );
+                case SCHEME_PODIUM:
+                    // Trophy Gold [255, 215, 0] to Diamond Mint/Electric Ice [160, 245, 220]
+                    return $.transitionFromTo(
+                        255,
+                        255,
+                        215,
+                        0,
+                        160,
+                        245,
+                        220,
+                        factor
+                    );
+                case SCHEME_PASTEL:
+                    // Creamy Peach [245, 205, 190] to Muted Lavender/Lilac [220, 200, 230]
+                    return $.transitionFromTo(
+                        255,
+                        245,
+                        205,
+                        190,
+                        220,
+                        200,
+                        230,
+                        factor
+                    );
+                default: // CLASSIC
+                    // Dark Red [139, 0, 0] to Maroon Black [40, 0, 5]
+                    return $.transitionFromTo(255, 139, 0, 0, 40, 0, 5, factor);
+            }
+        }
+    }
+
+    function getDynamicColorDefault(progress as Float?) as Graphics.ColorType {
         if (progress == null) {
             progress = 0.0f;
         }
@@ -1135,7 +1965,15 @@ class GoalsView extends WatchUi.DataField {
             );
             dc.setPenWidth(1);
         }
-        if (mFieldShowLabels || mShowDetails || hasAttention) {
+
+        // For now only showing label
+        if (
+            mFieldShowLabels ||
+            mShowDetailsOnPause ||
+            mShowDetailsOn0Cadence ||
+            hasAttention ||
+            isFocusField(fieldType)
+        ) {
             // Label centered at the bottom of the bar when paused
             var tx = x + w / 2;
             var ty = y + h - dc.getFontHeight(Graphics.FONT_XTINY) - 2;
@@ -1304,9 +2142,19 @@ class GoalsView extends WatchUi.DataField {
         dc.drawRoundedRectangle(x, y, w, h, 4);
         dc.setPenWidth(1);
 
+        var showLabel =
+            mFieldShowLabels ||
+            mShowDetailsOnPause ||
+            mShowDetailsOn0Cadence ||
+            hasAttention;
+        var showValues =
+            (mFieldShowValues &&
+                (mShowDetailsOnPause || mShowDetailsOn0Cadence)) ||
+            isFocusField(fieldType);
+
         // 5. Inline Checkmark (Rendered at the far right edge of the bar)
-        // Inline Checkmark (Centered at the far right edge of the horizontal bar)
-        if (progress >= 1.0) {
+        // Only when not showing values.
+        if (progress >= 1.0 && !showValues) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             dc.setPenWidth(2);
             var checkSize = (h * 0.25).toNumber();
@@ -1327,7 +2175,7 @@ class GoalsView extends WatchUi.DataField {
             dc.setPenWidth(1);
         }
 
-        if (mFieldShowLabels || mShowDetails || hasAttention) {
+        if (showLabel) {
             var textLabel = getFieldLabelWide(fieldType);
             if (hasAttention) {
                 textLabel += " EAT!";
@@ -1381,16 +2229,8 @@ class GoalsView extends WatchUi.DataField {
                 currentX += charWidth;
             }
 
-            // TEST
-            var showValues =
-                fieldType == FTDistanceOrNavDestination ||
-                fieldType == FTDistanceToDestination ||
-                fieldType == FTDistanceToNext;
-            // Only show values if the progress is less than 100% and the user has requested to show values
-            if (
-                (progress < 1.0 && mFieldShowValues && mShowDetails) ||
-                showValues
-            ) {
+            // Show values
+            if (showValues) {
                 var textValue = getFormattedValue(
                     mProgress.getProgressFieldValue(fieldType),
                     fieldType,
@@ -1443,8 +2283,10 @@ class GoalsView extends WatchUi.DataField {
                 }
                 //}
             }
-        } // mFieldShowLabels || mShowDetails)
+        } // mFieldShowLabels || mShowDetailsOnPause)
     }
+
+    
 
     hidden var rad2degFactor as Float = 180 / Math.PI; // Conversion factor from radians to degrees
 
@@ -1789,6 +2631,9 @@ class GoalsView extends WatchUi.DataField {
                 return value.format("%.2f"); // Intensity Factor is unitless
             case FTTrainingStressScore:
                 return value.format("%.0f"); // TSS is unitless
+
+            case FTWork:
+                return (value / 1000.0f).format("%.1f") + " KJ"; // Is in kilojoules
             default:
                 return value.format("%.2f"); // Default: no conversion
         }
@@ -1881,6 +2726,9 @@ class GoalsView extends WatchUi.DataField {
                 return "IF";
             case FTTrainingStressScore:
                 return "TSS";
+
+            case FTWork:
+                return "WRK";
             default:
                 return "";
         }
@@ -1941,6 +2789,9 @@ class GoalsView extends WatchUi.DataField {
                 return "INTENSITY FACTOR";
             case FTTrainingStressScore:
                 return "TRAINING STRESSSCORE";
+
+            case FTWork:
+                return "WORK";
             default:
                 return "";
         }

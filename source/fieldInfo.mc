@@ -1,17 +1,18 @@
 import Toybox.Lang;
 import Toybox.System;
 
-const FieldLayoutCount = 3;
+const FieldLayoutCount = 4;
 enum FieldLayout {
     FLVertical = 0,
     FLHorizontal = 1,
     FLProportional = 2,
-    FLCircle = 3,
-    FL2Circles = 4,   
-    FLRadialGauge = 5, 
+    FLBubbles = 3,
+    // FLCircle = 3,
+    // FL2Circles = 4,   
+    // FLRadialGauge = 5, 
 }
 
-var FieldTypeCount = 20; // incl the 0
+var FieldTypeCount = 21; // incl the 0
 enum FieldType {
     FTUnknown = 0,
     // Duration related fields
@@ -37,5 +38,5 @@ enum FieldType {
     // Other
     FTTotalAscent = 18,
     FTTotalDescent = 19,
-
+    FTWork = 20, // Joules spent
 }

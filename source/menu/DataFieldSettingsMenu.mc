@@ -45,6 +45,14 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
 
       var mi;
 
+      mi = new WatchUi.MenuItem("Colorscheme", null, "color_scheme", null);
+      mi.setSubLabel(
+        $.getColorSchemeAsString(
+          $.getStorageValue(mi.getId() as String, 0) as ColorScheme
+        )
+      );
+      advMenu.addItem(mi);
+
       mi = new WatchUi.MenuItem(
         "Power per|1~60(seconds)",
         null,
@@ -84,6 +92,26 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
           null
         )
       );
+
+      // Number or focus fields
+      mi = new WatchUi.MenuItem(
+        "Focus field count|0-10",
+        null,
+        "focus_field_count",
+        null
+      );
+      mi.setSubLabel($.getStorageNumberAsString(mi.getId() as String));
+      advMenu.addItem(mi);
+
+      // Focus start at ratio
+      mi = new WatchUi.MenuItem(
+        "Focus start at ratio|0.0-5.0",
+        null,
+        "focus_field_start_at",
+        null
+      );
+      mi.setSubLabel($.getStorageFloatAsString(mi.getId() as String));
+      advMenu.addItem(mi);
 
       WatchUi.pushView(advMenu, new $.GeneralMenuDelegate(), WatchUi.SLIDE_UP);
       return;
@@ -336,6 +364,15 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
       mi.setSubLabel($.getStorageNumberAsString(mi.getId() as String));
       targetMenu.addItem(mi);
 
+      mi = new WatchUi.MenuItem(
+        "Total work|0~(Joules)",
+        null,
+        "target_total_work",
+        null
+      );
+      mi.setSubLabel($.getStorageNumberAsString(mi.getId() as String));
+      targetMenu.addItem(mi);
+
       WatchUi.pushView(
         targetMenu,
         new $.GeneralMenuDelegate(),
@@ -380,7 +417,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
         fieldMenu,
         "Layout", // Don't change this label, it's used in the delegate to identify column fields
         $.getFieldLayoutAsString(array[index] as FieldLayout),
-        getKeyAndIndex(storageKey, index)
+        $.getKeyAndIndex(storageKey, index)
       );
 
       // var mi = new WatchUi.MenuItem("Layout", null, prefix + "|" + index.format("%d"), null);
@@ -413,7 +450,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
         fieldMenu,
         "Gap columns|0~20(pixels)",
         (array[index] as Number).toString(),
-        getKeyAndIndex(storageKey, index)
+        $.getKeyAndIndex(storageKey, index)
       );
 
       // divider at %
@@ -422,20 +459,36 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
         fieldMenu,
         "Divider at|0~100(%)",
         (array[index] as Number).toString(),
-        getKeyAndIndex(storageKey, index)
+        $.getKeyAndIndex(storageKey, index)
       );
 
-      System.println(array);
-
-      // Bars
       index = 5;
+      $.addToggleMenuItem(
+        fieldMenu,
+        "Field focus",
+        null,
+        $.getKeyAndIndex(storageKey, index),
+        array[index] == true
+      );
+
+      index = 6; // TODO something else
+      // $.addMenuItem(
+      //   fieldMenu,
+      //   "Stamina bar", // Don't change this label, it's used in the delegate to identify column fields
+      //   $.getFieldStaminaBarAsString(array[index] as FieldLayout),
+      //   $.getKeyAndIndex(storageKey, index)
+      // );
+
+      // == gPreambleFieldCount
+      // Bars
+      index = 7;
       for (var i = index; i < $.gShowFieldsArraySize; i++) {
         var colNumber = i - index + 1;
         $.addMenuItem(
           fieldMenu,
           "Bar " + colNumber, // Don't change this label, it's used in the delegate to identify column fields
           $.getFieldTypeAsString(array[i] as FieldType),
-          getKeyAndIndex(storageKey, i)
+          $.getKeyAndIndex(storageKey, i)
         );
       }
 
@@ -548,7 +601,8 @@ class GeneralMenuDelegate extends WatchUi.Menu2InputDelegate {
       id instanceof String &&
       id.find("|") != null &&
       (_item.getLabel().find("Bar") != null ||
-        _item.getLabel().find("Layout") != null)
+        _item.getLabel().find("Layout") != null ||
+        _item.getLabel().find("Stamina bar") != null)
     ) {
       var prefix = stringLeft(id, "|", "");
       var index = stringRight(id, "|", "").toNumber();
@@ -565,12 +619,32 @@ class GeneralMenuDelegate extends WatchUi.Menu2InputDelegate {
         sp.show();
         return;
       }
+      // if (idxLayout == 6) {
+      //   var sp = new selectionMenuPicker("Stamina bar", id as String);
+      //   for (var i = 0; i < $.StaminaBarCount; i++) {
+      //     sp.add($.getFieldStaminaBarAsString(i as StaminaBar), null, i);
+      //   }
+      //   sp.setOnSelected(self, :onSelectedField, _item);
+      //   sp.show();
+      //   return;
+      // }
 
       var sp = new selectionMenuPicker("Field " + idx, id as String);
       for (var i = 0; i < $.FieldTypeCount; i++) {
         sp.add($.getFieldTypeAsString(i as FieldType), null, i);
       }
       sp.setOnSelected(self, :onSelectedField, _item);
+      sp.show();
+      return;
+    }
+
+    if (id instanceof String && id.equals("color_scheme")) {
+      var sp = new selectionMenuPicker("Colorscheme", id as String);
+
+      for (var i = 0; i < $.ColorSchemeCount; i++) {
+        sp.add($.getColorSchemeAsString(i as ColorScheme), null, i);
+      }
+      sp.setOnSelected(self, :onSelectedSelection, _item);
       sp.show();
       return;
     }
@@ -763,14 +837,16 @@ function getFieldLayoutAsString(fieldLayout as FieldLayout) as String {
       return "Horizontal";
     case FLProportional:
       return "Proportional";
-    case FLCircle:
-      return "Circle";
-    case FL2Circles:
-      return "2 Circles";
-    case FLRadialGauge:
-      return "Radial Gauge";
+    case FLBubbles:
+      return "Bubbles";
+    // case FLCircle:
+    //   return "Circle";
+    // case FL2Circles:
+    //   return "2 Circles";
+    // case FLRadialGauge:
+    //   return "Radial Gauge";
     default:
-      return "unknown";
+      return "Unknown";
   }
 }
 
@@ -820,7 +896,55 @@ function getFieldTypeAsString(fieldType as FieldType) as String {
       return "Total ascent";
     case FTTotalDescent:
       return "Total descent";
+   
+    case FTWork:
+      return "Work (Joules)";
     default:
       return "Unknown";
   }
+}
+
+function getColorSchemeAsString(scheme as ColorScheme) as String {
+  switch (scheme) {
+    case SCHEME_CLASSIC:
+      return "Classic";
+    case SCHEME_INFRARED:
+      return "Infrared";
+    case SCHEME_CYBERPUNK:
+      return "Cyberpunk";
+    case SCHEME_PODIUM:
+      return "Podium";
+    case SCHEME_PASTEL:
+      return "Pastel";
+    default:
+      return "Unknown";
+  }
+}
+
+var ColorSchemeCount = 5;
+enum ColorScheme {
+  SCHEME_CLASSIC = 0,
+  SCHEME_INFRARED = 1,
+  SCHEME_CYBERPUNK = 2,
+  SCHEME_PODIUM = 3,
+  SCHEME_PASTEL = 4,
+}
+
+function getFieldStaminaBarAsString(stamina as StaminaBar) as String {
+  switch (stamina) {
+    case SBNone:
+      return "None";
+    case SBShowStamina:
+      return "Show stamina";
+    case SBShowFatigue:
+      return "Show fatigue";
+    default:
+      return "Unknown";
+  }
+}
+var StaminaBarCount = 3;
+enum StaminaBar {
+  SBNone = 0,
+  SBShowStamina = 1,
+  SBShowFatigue = 2,
 }
