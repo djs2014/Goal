@@ -72,7 +72,7 @@ class GoalsView extends WatchUi.DataField {
 
     function initializeArrays() as Void {
         for (var i = 0; i < $.gMaxProgressColumns; i++) {
-            mProgressFields[i] = 0;
+            mProgressFields[i] = FTUnknown;
             mProgressRatios[i] = 0.0f;
             mProgressColors[i] = Graphics.COLOR_BLACK;
         }
@@ -138,6 +138,7 @@ class GoalsView extends WatchUi.DataField {
         // $.logInfo(["onLayout: mProgressFields:", mProgressFields]);
 
         mColorScheme = $.gColorScheme;
+        mProgress.setFTP($.getUserFtp());
 
         if (mFieldLayout == FLBubbles) {
             initBubbleLayout(dc);
@@ -150,9 +151,7 @@ class GoalsView extends WatchUi.DataField {
     // guarantee that compute() will be called before onUpdate().
     function compute(info as Activity.Info) as Void {
         if (info has :timerState && info.timerState != null) {
-            mPaused =
-                info.timerState == Activity.TIMER_STATE_PAUSED or
-                info.timerState == Activity.TIMER_STATE_OFF;
+            mPaused = info.timerState != Activity.TIMER_STATE_ON;
         } else {
             mPaused = true;
             mPauseExtendedCounter = 10;
@@ -182,9 +181,11 @@ class GoalsView extends WatchUi.DataField {
             $.gDemo = false; // reset demo flag so it doesn't keep simulating when paused
 
             $.gPowerPerSec.compute(info);
-            var power = $.getActivityValue(info, :currentPower, 0) as Number;
-            var np = mNormPowerEngine.compute(power);
-            mProgress.setNormalizedPower(np);
+            if (!mPaused) {
+                var power = $.getActivityValue(info, :currentPower, 0) as Number;
+                var np = mNormPowerEngine.compute(power);
+                mProgress.setNormalizedPower(np);
+            }
 
             // Calculate for all fieldTypes the value
             mProgress.updateProgressFieldValues(info);
@@ -275,19 +276,31 @@ class GoalsView extends WatchUi.DataField {
         mDemoCounter9 = (mDemoCounter9 + 10).toNumber() % 190;
         mDemoCounter10 = (mDemoCounter10 + 11).toNumber() % 150;
 
-        mProgressRatios =
-            [
-                mDemoCounter1 / 100.0,
-                mDemoCounter2 / 100.0,
-                mDemoCounter3 / 100.0,
-                mDemoCounter4 / 100.0,
-                mDemoCounter5 / 100.0,
-                mDemoCounter6 / 100.0,
-                mDemoCounter7 / 100.0,
-                mDemoCounter8 / 100.0,
-                mDemoCounter9 / 100.0,
-                mDemoCounter10 / 100.0,
-            ] as Array<Float>;
+        mProgressRatios[0] = mDemoCounter1 / 100.0f;
+        mProgressRatios[1] = mDemoCounter2 / 100.0f;
+        mProgressRatios[2] = mDemoCounter3 / 100.0f;
+        mProgressRatios[3] = mDemoCounter4 / 100.0f;
+        mProgressRatios[4] = mDemoCounter5 / 100.0f;
+        mProgressRatios[5] = mDemoCounter6 / 100.0f;
+        mProgressRatios[6] = mDemoCounter7 / 100.0f;
+        mProgressRatios[7] = mDemoCounter8 / 100.0f;
+        mProgressRatios[8] = mDemoCounter9 / 100.0f;
+        mProgressRatios[9] = mDemoCounter10 / 100.0f;
+    }
+
+    hidden function getDisplayValueText(
+        index as Number,
+        fieldType as FieldType,
+        zeroIsEmpty as Boolean
+    ) as String {
+        if (mDemoMode) {
+            return getDemoValue(index).format("%.0f") + " %";
+        }
+        return getFormattedValue(
+            mProgress.getProgressFieldValue(fieldType),
+            fieldType,
+            zeroIsEmpty
+        );
     }
 
     function getDemoValue(idx as Number) as Float {
@@ -345,15 +358,24 @@ class GoalsView extends WatchUi.DataField {
             mFocusIndices[j + 1] = keyIndex;
         }
 
-        // mFocusStartAt = 0.0f;
-        // Extract the top mFocusFieldsCount field types
-        // If value is below mFocusStartAt, then skip it and fill the rest with 0
-        for (var i = 0; i < mFocusFieldsCount; i++) {
-            if (mProgressRatios[mFocusIndices[i]] < mFocusStartAt) {
-                mFocusFields[i] = 0;
-            } else {
-                mFocusFields[i] = mProgressFields[mFocusIndices[i]];
+        // Extract the top mFocusFieldsCount assigned field types
+        // Skip FTUnknown (0) and fields below mFocusStartAt
+        var focusSlot = 0;
+        for (var i = 0; i < size && focusSlot < mFocusFieldsCount; i++) {
+            var idx = mFocusIndices[i];
+            var fieldType = mProgressFields[idx];
+            if (fieldType == FTUnknown) {
+                continue;
             }
+            if (mProgressRatios[idx] < mFocusStartAt) {
+                break;
+            }
+            mFocusFields[focusSlot] = fieldType;
+            focusSlot++;
+        }
+        while (focusSlot < mFocusFieldsCount) {
+            mFocusFields[focusSlot] = FTUnknown;
+            focusSlot++;
         }
 
         // System.println([
@@ -372,6 +394,7 @@ class GoalsView extends WatchUi.DataField {
 
     hidden function isFocusField(fieldType as FieldType) as Boolean {
         if (
+            fieldType == FTUnknown ||
             !mFieldShowFocus ||
             mFocusFieldsCount <= 0 ||
             mFocusFields.size() < mFocusFieldsCount
@@ -476,7 +499,8 @@ class GoalsView extends WatchUi.DataField {
                         barHeightHorizontal,
                         mProgressRatios[i],
                         mProgressColors[i],
-                        mProgressFields[i]
+                        mProgressFields[i],
+                        i
                     );
                 }
                 break;
@@ -563,6 +587,12 @@ class GoalsView extends WatchUi.DataField {
 
         var minWidth = dc.getTextWidthInPixels("888", Graphics.FONT_XTINY) + 4;
         var minHeight = dc.getFontHeight(Graphics.FONT_XTINY) + 4;
+        if (minWidth * count > width) {
+            minWidth = width / count;
+        }
+        if (minHeight * count > height) {
+            minHeight = height / count;
+        }
         var showLabels =
             mFieldShowLabels || mShowDetailsOnPause || mShowDetailsOn0Cadence;
         var showValues =
@@ -579,15 +609,7 @@ class GoalsView extends WatchUi.DataField {
             var color = barColors[index];
             var valueText = "";
             if (showValues || focusField) {
-                if (mDemoMode) {
-                    valueText = getDemoValue(index).format("%.0f") + " %";
-                } else {
-                    valueText = getFormattedValue(
-                        mProgress.getProgressFieldValue(fieldType),
-                        fieldType,
-                        true
-                    );
-                }
+                valueText = getDisplayValueText(index, fieldType, true);
             }
 
             // If it's the last element, consume all remaining space to avoid rounding gaps
@@ -614,15 +636,16 @@ class GoalsView extends WatchUi.DataField {
                 ).toNumber();
 
                 // Enforce minimum width constraint
+                var maxAllocatedWidth =
+                    remainingWidth - (count - 1 - i) * minWidth;
                 if (allocatedWidth < minWidth) {
                     allocatedWidth = minWidth;
                 }
-                if (
-                    allocatedWidth >
-                    remainingWidth - (count - 1 - i) * minWidth
-                ) {
-                    allocatedWidth =
-                        remainingWidth - (count - 1 - i) * minWidth;
+                if (allocatedWidth > maxAllocatedWidth) {
+                    allocatedWidth = maxAllocatedWidth;
+                }
+                if (allocatedWidth < 0) {
+                    allocatedWidth = 0;
                 }
 
                 drawSegment(
@@ -646,15 +669,16 @@ class GoalsView extends WatchUi.DataField {
                 ).toNumber();
 
                 // Enforce minimum height constraint
+                var maxAllocatedHeight =
+                    remainingHeight - (count - 1 - i) * minHeight;
                 if (allocatedHeight < minHeight) {
                     allocatedHeight = minHeight;
                 }
-                if (
-                    allocatedHeight >
-                    remainingHeight - (count - 1 - i) * minHeight
-                ) {
-                    allocatedHeight =
-                        remainingHeight - (count - 1 - i) * minHeight;
+                if (allocatedHeight > maxAllocatedHeight) {
+                    allocatedHeight = maxAllocatedHeight;
+                }
+                if (allocatedHeight < 0) {
+                    allocatedHeight = 0;
                 }
 
                 drawSegment(
@@ -688,10 +712,15 @@ class GoalsView extends WatchUi.DataField {
         valueText as String?
     ) as Void {
         // Draw the bounding box border
+        if (sw <= 0 || sh <= 0) {
+            return;
+        }
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawRectangle(sx, sy, sw, sh);
-        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(sx + 1, sy + 1, sw - 2, sh - 2);
+        if (sw > 2 && sh > 2) {
+            dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(sx + 1, sy + 1, sw - 2, sh - 2);
+        }
 
         var hasLabel = label != null && label.length() > 0;
         var hasValue = valueText != null && valueText.length() > 0;
@@ -905,8 +934,8 @@ class GoalsView extends WatchUi.DataField {
                         labelHeight + // label and unit same fonts
                         valueHeight -
                         unitHeight -
-                        dc.getFontDescent(fontValue) +
-                        dc.getFontDescent(font),
+                        Graphics.getFontDescent(fontValue) +
+                        Graphics.getFontDescent(font),
                     font,
                     units,
                     Graphics.TEXT_JUSTIFY_LEFT
@@ -931,7 +960,7 @@ class GoalsView extends WatchUi.DataField {
         if (widthValue > maxWidth) {
             var posDot = truncatedText.find(".");
             if (posDot == null) {
-                return ""; // No dot found, return an empty string
+                return truncatedText; // No decimal part to drop; keep integer value
             }
 
             truncatedText = truncatedText.substring(0, posDot);
@@ -1150,7 +1179,7 @@ class GoalsView extends WatchUi.DataField {
             if (mProgressRatios[i] < 0.6f) {
                 continue;
             }
-            drawSingleBubble(dc, i, width.toNumber(), height.toNumber());
+            drawSingleBubble(dc, i, x, y, width.toNumber(), height.toNumber());
         }
 
         // Foreground layer: Draw smaller fields floating clearly on top
@@ -1158,13 +1187,15 @@ class GoalsView extends WatchUi.DataField {
             if (mProgressRatios[i] >= 0.6f) {
                 continue;
             }
-            drawSingleBubble(dc, i, width.toNumber(), height.toNumber());
+            drawSingleBubble(dc, i, x, y, width.toNumber(), height.toNumber());
         }
     }
 
     function drawSingleBubble(
         dc as Graphics.Dc,
         index as Number,
+        offsetX as Number,
+        offsetY as Number,
         width as Number,
         height as Number
     ) as Void {
@@ -1192,6 +1223,8 @@ class GoalsView extends WatchUi.DataField {
         if (bubbleY > height - bubbleRadius) {
             bubbleY = height - bubbleRadius;
         }
+        bubbleX += offsetX;
+        bubbleY += offsetY;
 
         // Draw bubble body
         var bubbleColor = mProgressColors[index];
@@ -1228,15 +1261,7 @@ class GoalsView extends WatchUi.DataField {
         var label = showLabels ? getFieldLabel(fieldType) : "";
         var valueText = "";
         if (showValues) {
-            if (mDemoMode) {
-                valueText = getDemoValue(index).format("%.0f") + " %";
-            } else {
-                valueText = getFormattedValue(
-                    mProgress.getProgressFieldValue(fieldType),
-                    fieldType,
-                    true
-                );
-            }
+            valueText = getDisplayValueText(index, fieldType, true);
         }
 
         var hasLabel = label.length() > 0;
@@ -1301,9 +1326,9 @@ class GoalsView extends WatchUi.DataField {
             $.getMatchingFont(
                 dc,
                 mFontsNumbers,
-                bubbleHeight - 4 - labelHeight - unitHeight,
                 bubbleWidth - 4,
-                valueText
+                bubbleHeight - 4 - labelHeight - unitHeight,
+                valueOnly
             ) as Graphics.FontType;
         var valueHeight = dc.getFontHeight(fontValue);
 
@@ -1562,7 +1587,7 @@ class GoalsView extends WatchUi.DataField {
         progress as Float?,
         scheme as ColorScheme
     ) as Graphics.ColorType {
-        if (progress == null) {
+        if (progress == null || progress < 0.0f) {
             progress = 0.0f;
         }
 
@@ -1851,7 +1876,7 @@ class GoalsView extends WatchUi.DataField {
     }
 
     function getDynamicColorDefault(progress as Float?) as Graphics.ColorType {
-        if (progress == null) {
+        if (progress == null || progress < 0.0f) {
             progress = 0.0f;
         }
         // 1. Blue to Green (0% to 50%)
@@ -1898,7 +1923,7 @@ class GoalsView extends WatchUi.DataField {
         barColor as Graphics.ColorType,
         fieldType as FieldType
     ) as Void {
-        if (progress == null) {
+        if (progress == null || progress < 0.0f) {
             progress = 0.0f;
         }
         var colors = getThemeColor(mDarkBackground);
@@ -1922,7 +1947,7 @@ class GoalsView extends WatchUi.DataField {
         if (mFieldDivider > 0) {
             // Draw a horizontal divider line at the specified height from the bottom
             var dividerY = y + h - ((h * mFieldDivider) / 100).toNumber();
-            if (fillHeight != dividerY - y) {
+            if (y + h - fillHeight != dividerY) {
                 // Only draw the divider if it is not exactly at the fill height
                 dc.setColor(colors[:divider], Graphics.COLOR_TRANSPARENT);
                 dc.drawLine(x, dividerY, x + w, dividerY);
@@ -1966,7 +1991,7 @@ class GoalsView extends WatchUi.DataField {
             dc.setPenWidth(1);
         }
 
-        // For now only showing label
+        // Vertical bars intentionally show labels only (narrow columns cannot fit values cleanly)
         if (
             mFieldShowLabels ||
             mShowDetailsOnPause ||
@@ -2058,24 +2083,23 @@ class GoalsView extends WatchUi.DataField {
 
         // Calculate the absolute Y pixel where the color fill ends
         var fillTopY = barY + barHeight - fillHeight;
+        var trackTextColor = $.isColorLight(trackColor)
+            ? Graphics.COLOR_BLACK
+            : Graphics.COLOR_WHITE;
+        var barTextColor = $.isColorLight(barColor)
+            ? Graphics.COLOR_BLACK
+            : Graphics.COLOR_WHITE;
 
         // Determine what color is currently underneath this specific letter
 
         for (var i = 0; i < text.length(); i++) {
             var charStr = text.substring(i, i + 1);
             var charY = startY + i * fontHeight;
-            var currentUnderlyingColor = trackColor; // Default track background
-
-            // Check if this specific character is inside the filled part of the bar
-            if (fillHeight > 0 && charY + fontHeight / 2 >= fillTopY) {
-                currentUnderlyingColor = barColor; // It's submerged in the progress bar fill!
-            }
-            // Automatically choose the best contrasting text color
-            if ($.isColorLight(currentUnderlyingColor)) {
-                dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT); // Dark text on light backgrounds
-            } else {
-                dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT); // Light text on dark backgrounds
-            }
+            var textColor =
+                fillHeight > 0 && charY + fontHeight / 2 >= fillTopY
+                    ? barTextColor
+                    : trackTextColor;
+            dc.setColor(textColor, Graphics.COLOR_TRANSPARENT);
 
             dc.drawText(
                 centerX,
@@ -2098,9 +2122,10 @@ class GoalsView extends WatchUi.DataField {
         h as Number,
         progress as Float?,
         barColor as Graphics.ColorType,
-        fieldType as FieldType
+        fieldType as FieldType,
+        index as Number
     ) as Void {
-        if (progress == null) {
+        if (progress == null || progress < 0.0f) {
             progress = 0.0f;
         }
         var colors = getThemeColor(mDarkBackground);
@@ -2175,6 +2200,13 @@ class GoalsView extends WatchUi.DataField {
             dc.setPenWidth(1);
         }
 
+        var trackTextColor = $.isColorLight(trackColor)
+            ? Graphics.COLOR_BLACK
+            : Graphics.COLOR_WHITE;
+        var barTextColor = $.isColorLight(barColor)
+            ? Graphics.COLOR_BLACK
+            : Graphics.COLOR_WHITE;
+
         if (showLabel) {
             var textLabel = getFieldLabelWide(fieldType);
             if (hasAttention) {
@@ -2199,22 +2231,11 @@ class GoalsView extends WatchUi.DataField {
                 var charMidX = currentX + charWidth / 2;
 
                 // 4. Contrast Check: Is this letter's midpoint inside the filled color block?
-                var underlyingColor = trackColor;
-                if (fillWidth > 0 && charMidX <= fillRightX) {
-                    underlyingColor = barColor; // Letter is sitting on top of the color fill
-                }
-
-                if ($.isColorLight(underlyingColor)) {
-                    dc.setColor(
-                        Graphics.COLOR_BLACK,
-                        Graphics.COLOR_TRANSPARENT
-                    );
-                } else {
-                    dc.setColor(
-                        Graphics.COLOR_WHITE,
-                        Graphics.COLOR_TRANSPARENT
-                    );
-                }
+                var textColor =
+                    fillWidth > 0 && charMidX <= fillRightX
+                        ? barTextColor
+                        : trackTextColor;
+                dc.setColor(textColor, Graphics.COLOR_TRANSPARENT);
 
                 // Draw the single character (use Left justification so they chain properly)
                 dc.drawText(
@@ -2228,62 +2249,46 @@ class GoalsView extends WatchUi.DataField {
                 // Advance the X cursor forward by the letter's width for the next character
                 currentX += charWidth;
             }
+        }
 
-            // Show values
-            if (showValues) {
-                var textValue = getFormattedValue(
-                    mProgress.getProgressFieldValue(fieldType),
-                    fieldType,
-                    false
+        // Show values independently of showLabel
+        if (showValues) {
+            var textValue = getDisplayValueText(index, fieldType, false);
+
+            // Position text: Centered vertically inside the bar height, with a 6px right margin
+            var fontValue = Graphics.FONT_XTINY;
+            var fontValueHeight = dc.getFontHeight(fontValue);
+            var textValueY = y + (h - fontValueHeight) / 2;
+            var startValueX = x + w - 6; // Right-align with a 6px margin from the right edge
+
+            // Draw the value text character-by-character from right to left
+            for (var i = textValue.length() - 1; i >= 0; i--) {
+                var charStr = textValue.substring(i, i + 1);
+                var charWidth = dc.getTextWidthInPixels(charStr, fontValue);
+
+                // Determine the horizontal midpoint of this specific letter
+                var charMidX = startValueX - charWidth / 2;
+
+                // Contrast Check: Is this letter's midpoint inside the filled color block?
+                var textColor =
+                    fillWidth > 0 && charMidX <= fillRightX
+                        ? barTextColor
+                        : trackTextColor;
+                dc.setColor(textColor, Graphics.COLOR_TRANSPARENT);
+
+                // Draw the single character (use Left justification so they chain properly)
+                dc.drawText(
+                    startValueX - charWidth,
+                    textValueY,
+                    fontValue,
+                    charStr,
+                    Graphics.TEXT_JUSTIFY_LEFT
                 );
 
-                // Position text: Centered vertically inside the bar height, with a 6px right margin
-                var fontValue = Graphics.FONT_XTINY;
-                var fontValueHeight = dc.getFontHeight(fontValue);
-                var textValueY = y + (h - fontValueHeight) / 2;
-                var startValueX = x + w - 6; // Right-align with a 6px margin from the right edge
-
-                // Draw the value text character-by-character from right to left
-                for (var i = textValue.length() - 1; i >= 0; i--) {
-                    var charStr = textValue.substring(i, i + 1);
-                    var charWidth = dc.getTextWidthInPixels(charStr, fontValue);
-
-                    // Determine the horizontal midpoint of this specific letter
-                    var charMidX = startValueX - charWidth / 2;
-
-                    // Contrast Check: Is this letter's midpoint inside the filled color block?
-                    var underlyingColor = trackColor;
-                    if (fillWidth > 0 && charMidX <= fillRightX) {
-                        underlyingColor = barColor; // Letter is sitting on top of the color fill
-                    }
-
-                    if ($.isColorLight(underlyingColor)) {
-                        dc.setColor(
-                            Graphics.COLOR_BLACK,
-                            Graphics.COLOR_TRANSPARENT
-                        );
-                    } else {
-                        dc.setColor(
-                            Graphics.COLOR_WHITE,
-                            Graphics.COLOR_TRANSPARENT
-                        );
-                    }
-
-                    // Draw the single character (use Left justification so they chain properly)
-                    dc.drawText(
-                        startValueX - charWidth,
-                        textValueY,
-                        fontValue,
-                        charStr,
-                        Graphics.TEXT_JUSTIFY_LEFT
-                    );
-
-                    // Move the starting X position leftward for the next character
-                    startValueX -= charWidth;
-                }
-                //}
+                // Move the starting X position leftward for the next character
+                startValueX -= charWidth;
             }
-        } // mFieldShowLabels || mShowDetailsOnPause)
+        }
     }
 
     
@@ -2519,9 +2524,6 @@ class GoalsView extends WatchUi.DataField {
         return palette[index];
     }
 
-    using Toybox.Graphics;
-    using Toybox.Math;
-
     function drawSpokeDashboard(
         dc,
         cX as Number,
@@ -2690,7 +2692,7 @@ class GoalsView extends WatchUi.DataField {
                 // if ($.gHeartRate.getIsInWarmUp()) {
                 //     return "øZ0";
                 // }
-                return "øZ" + $.gTargetAverageHeartRateZone.format("%d");
+                return "øZ" + $.gTargetAverageHeartRateZone.format("%0.1f");
             case FTPower:
                 return "PWR";
             case FTAveragePower:
@@ -2740,8 +2742,6 @@ class GoalsView extends WatchUi.DataField {
                 return "DISTANCE";
             case FTCalories:
                 return "CALORIES";
-            case FTAverageHeartRateZone:
-                return "AVG HEART RATE ZONE";
             case FTPower:
                 return "POWER";
             case FTAveragePower:

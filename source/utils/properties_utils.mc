@@ -25,7 +25,7 @@ function getDictionaryValue(data as Dictionary, key as String, defaultValue as O
   if (value == null) {
     return defaultValue;
   }
-  return value as Numeric;
+  return value;
 }
 
 function getNumericValueOrDefault(value as Numeric?, def as Numeric?) as Numeric? {
@@ -66,10 +66,13 @@ function getStorageValue(
   dflt as Application.PropertyValueType
 ) as Application.PropertyValueType {
   try {
+    if (!(key instanceof String)) {
+      var raw = Toybox.Application.Storage.getValue(key);
+      return raw != null ? raw : dflt;
+    }
     // Check if key contains index (for array)
     var idx = $.stringRight(key, "|", "").toNumber();
-    //System.println(["getStorageValue key -> idx", key, idx]);
-    if (idx == null || idx == "") {
+    if (idx == null) {
       var val = Toybox.Application.Storage.getValue(key);
       if (val != null) {
         return val;
@@ -104,13 +107,10 @@ function setStorageValueOrArray(
   // Extract selected storage key and index
   var storageKey = $.stringLeft(key, "|", key);
   var idx = $.stringRight(key, "|", "").toNumber();
-  //System.println(["setStorageValueOrArray storageKey|idx", storageKey, idx]);
-  if (idx == null || idx == "") {
+  if (idx == null) {
     Storage.setValue(storageKey, value);
     return;
   }
-
-  // System.println(["setStorageValueArray:", storageKey, idx, value]);
 
   // Get current array
   var array =
@@ -120,8 +120,10 @@ function setStorageValueOrArray(
     array[idx] = value;
     Storage.setValue(
       storageKey,
-      array //as Lang.Array<Application.PropertyValueType>
+      array
     );
+  } else {
+    $.logInfo(["setStorageValueOrArray out of bounds:", storageKey, idx, array.size()]);
   }
 }
 

@@ -147,9 +147,7 @@ class GoalsApp extends Application.AppBase {
                 Storage.setValue("alert_timeelapsed_sound", false); // sound
                 Storage.setValue("alert_displaytime_sec", 10); // seconds
 
-                Storage.setValue("target_total_work", 3000000); // Joules
-                Storage.setValue("target_max_w_prime", 15000); // Joules
-                Storage.setValue("show_remaining_w_prime", false);
+                Storage.setValue("target_total_work", 3000000); // Joules        
             }
 
             // $.gDebug = $.getStorageValue("debug", $.gDebug) as Boolean;
@@ -194,8 +192,7 @@ class GoalsApp extends Application.AppBase {
                 Number;
 
             var powerPerSeconds =
-                $.getStorageValue("power_per_seconds", $.gPowerPerSec) as
-                Number;
+                $.getStorageValue("power_per_seconds", 3) as Number;
             $.gPowerPerSec.setPowerPerSec(powerPerSeconds);
 
             $.gHspDarklightBreakpoint =
@@ -295,7 +292,7 @@ class GoalsApp extends Application.AppBase {
 
             // Alerts
             $.gAlertCaloriesWindow =
-                $.getStorageValue("alert_calories_window", 300) as Number;
+                $.getStorageValue("alert_calories_window", 700) as Number;
             $.gAlertCaloriesSound =
                 $.getStorageValue("alert_calories_sound", false) as Boolean;
             $.gAlertTimeElapsedWindow =
@@ -321,7 +318,7 @@ function getApp() as GoalsApp {
 var gHeartRate = new HeartRate();
 var gPowerPerSec = new PowerPerSec();
 
-// +5 for the layout and other settings
+// +7 for the layout and other settings
 var gPreambleFieldCount as Number = 7;
 var gShowFieldsArraySize as Number =
     $.gPreambleFieldCount + $.gMaxProgressColumns;
@@ -359,8 +356,8 @@ var gTargetTotalAscent as Number = 500;
 var gTargetTotalDescent as Number = 500;
 
 // Alerts
-var gAlertCaloriesWindow as Number = 300; // calories
+var gAlertCaloriesWindow as Number = 700; // calories
 var gAlertCaloriesSound as Boolean = false;
 var gAlertTimeElapsedWindow as Number = 0; // minutes
 var gAlertTimeElapsedSound as Boolean = false;
-var gAlertDisplayTimeMillisec as Number = 10; // seconds
+var gAlertDisplayTimeMillisec as Number = 10000; // milliseconds

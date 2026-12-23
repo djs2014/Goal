@@ -11,7 +11,7 @@ class Progress {
     }
 
     hidden var mProgressFieldValues as Array<Float or Number> = new Array<
-        Float
+        Float or Number
     >[$.FieldTypeCount];
     function updateProgressFieldValues(info as Activity.Info) as Void {
         for (var i = 0; i < $.FieldTypeCount; i++) {
@@ -19,10 +19,47 @@ class Progress {
             mProgressFieldValues[i] = getValueForField(info, fieldType);
         }
 
-        // System.println([
-        //     "Compute: mProgressFieldValues:",
-        //     mProgressFieldValues,
-        // ]);
+        updateNutritionAlerts();
+    }
+
+    hidden function updateNutritionAlerts() as Void {
+        if ($.gAlertCaloriesWindow > 20) {
+            var calories = (getProgressFieldValue(FTCalories) as Numeric).toNumber();
+            var calorieWindow = $.gAlertCaloriesWindow;
+            var currentWindow = calories / calorieWindow;
+            var currentRemainder = calories % calorieWindow;
+            if (
+                currentRemainder >= calorieWindow - 10 &&
+                currentWindow != mLastAlertedCaloriesWindow
+            ) {
+                mAlertCaloriesActive = true;
+                mAlertCaloriesStartTime = System.getTimer();
+                mLastAlertedCaloriesWindow = currentWindow;
+                if ($.gAlertCaloriesSound) {
+                    triggerNutritionAlert();
+                }
+            }
+        }
+
+        if ($.gAlertTimeElapsedWindow > 0) {
+            var elapsedTime = (
+                getProgressFieldValue(FTMinutesElapsed) as Numeric
+            ).toNumber();
+            var timeWindow = $.gAlertTimeElapsedWindow;
+            var currentWindow = elapsedTime / timeWindow;
+            var shouldAlert =
+                timeWindow > 2
+                    ? elapsedTime % timeWindow >= timeWindow - 2
+                    : elapsedTime > 0;
+            if (shouldAlert && currentWindow != mLastAlertedTimeWindow) {
+                mAlertTimeElapsedActive = true;
+                mAlertTimeElapsedStartTime = System.getTimer();
+                mLastAlertedTimeWindow = currentWindow;
+                if ($.gAlertTimeElapsedSound) {
+                    triggerNutritionAlert();
+                }
+            }
+        }
     }
 
     function getProgressFieldValue(fieldType as FieldType) as Float or Number {
@@ -59,36 +96,14 @@ class Progress {
             case FTUnknown:
                 return 0.0f;
             case FTCalories:
-                var calories = getValueForField(info, fieldType) as Number;
+                var calories = (getProgressFieldValue(fieldType) as Numeric).toNumber();
                 if ($.gAlertCaloriesWindow > 20) {
-                    var calorieWindow = $.gAlertCaloriesWindow;
-                    var currentRemainder = calories % calorieWindow;
-                    // Trigger alert when you are close to the target (e.g. window is 300, between 280 and 299 calories)
-                    if (
-                        currentRemainder >= $.gAlertCaloriesWindow - 10 &&
-                        currentRemainder < calorieWindow
-                    ) {
-                        if (!mHasAlertedThisCaloriesWindow) {
-                            mAlertCaloriesActive = true;
-                            mAlertCaloriesStartTime = System.getTimer();
-                            if ($.gAlertCaloriesSound) {
-                                triggerNutritionAlert();
-                            }
-                            mHasAlertedThisCaloriesWindow = true; // Lock it so it doesn't buzz every second
-                        }
-                    }
-                    // Reset the lock once you officially cross into the next 300-calorie window
-                    else if (currentRemainder < 50) {
-                        mHasAlertedThisCaloriesWindow = false;
-                        mAlertCaloriesActive = false;
-                    }
-
                     // Every x calories burned, the remainder resets the bar to 0%
                     // giving you a visual countdown to your next energy gel/bar
-                    var caloriesRatio =
+                    return (
                         (calories % $.gAlertCaloriesWindow) /
-                        $.gAlertCaloriesWindow.toFloat();
-                    return caloriesRatio;
+                        $.gAlertCaloriesWindow.toFloat()
+                    );
                 }
                 if ($.gTargetCalories == 0) {
                     return 0.0f;
@@ -99,7 +114,7 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, fieldType) as Number) /
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
                     $.gTargetPower.toFloat()
                 );
             case FTAveragePower:
@@ -107,7 +122,7 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, fieldType) as Number) /
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
                     $.gTargetAveragePower.toFloat()
                 );
             case FTSpeed:
@@ -115,7 +130,7 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, fieldType) as Float) /
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
                     $.gTargetSpeed.toFloat()
                 );
             case FTAverageSpeed:
@@ -123,7 +138,7 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, fieldType) as Float) /
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
                     $.gTargetAverageSpeed.toFloat()
                 );
             case FTAverageCadence:
@@ -131,7 +146,7 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, fieldType) as Number) /
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
                     $.gTargetAverageCadence.toFloat()
                 );
             case FTCadence:
@@ -139,7 +154,7 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, fieldType) as Number) /
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
                     $.gTargetCadence.toFloat()
                 );
             case FTNormalizedPower:
@@ -152,7 +167,7 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, fieldType) as Number) /
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
                     $.gTargetTotalAscent.toFloat()
                 );
             case FTTotalDescent:
@@ -160,7 +175,7 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, fieldType) as Number) /
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
                     $.gTargetTotalDescent.toFloat()
                 );
 
@@ -169,47 +184,29 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, fieldType) as Number) /
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
                     $.gTargetTotalWork.toFloat()
                 );
             case FTMinutesElapsed:
                 // value already converted to minutes in getValueForField
-                var elapsedTime = getValueForField(info, fieldType) as Number;
+                var elapsedTime = (
+                    getProgressFieldValue(fieldType) as Numeric
+                ).toNumber();
                 if ($.gAlertTimeElapsedWindow > 0) {
-                    var timeWindow = $.gAlertTimeElapsedWindow;
-                    var currentRemainder = elapsedTime % timeWindow;
-
-                    // Trigger alert when you are close to the target (e.g., between 28 and 29 minutes)
-                    if (
-                        currentRemainder >= $.gAlertTimeElapsedWindow - 2 &&
-                        currentRemainder < timeWindow
-                    ) {
-                        if (!mHasAlertedThisTimeElapsedWindow) {
-                            mAlertTimeElapsedActive = true;
-                            mAlertTimeElapsedStartTime = System.getTimer();
-                            if ($.gAlertTimeElapsedSound) {
-                                triggerNutritionAlert();
-                            }
-                            mHasAlertedThisTimeElapsedWindow = true; // Lock it so it doesn't buzz every second
-                        }
-                    }
-                    // Reset the lock once you officially cross into the next 30-minute window
-                    else if (currentRemainder < 1) {
-                        mHasAlertedThisTimeElapsedWindow = false;
-                        mAlertTimeElapsedActive = false;
-                    }
-
                     // Every x minutes elapsed, the remainder resets the bar to 0%
                     // giving you a visual countdown to your next energy gel/bar
-                    var timeRatio =
+                    return (
                         (elapsedTime % $.gAlertTimeElapsedWindow) /
-                        $.gAlertTimeElapsedWindow.toFloat();
-                    return timeRatio;
+                        $.gAlertTimeElapsedWindow.toFloat()
+                    );
                 }
                 if ($.gTargetMinutesElapsed == 0) {
                     return 0.0f;
                 }
-                return elapsedTime / $.gTargetMinutesElapsed.toFloat();
+                return (
+                    (getProgressFieldValue(fieldType) as Numeric).toFloat() /
+                    $.gTargetMinutesElapsed.toFloat()
+                );
             case FTIntensityFactor:
                 if ($.gTargetIntensityFactor == 0) {
                     return 0.0f;
@@ -222,7 +219,7 @@ class Progress {
                     return 0.0f;
                 }
                 return (
-                    (getValueForField(info, FTTrainingStressScore) as Number) /
+                    (getProgressFieldValue(FTTrainingStressScore) as Numeric).toFloat() /
                     $.gTargetTrainingStressScore.toFloat()
                 );
             // getTrainingStressScore(
@@ -333,40 +330,33 @@ class Progress {
         );
     }
 
-    private var mMaxDistanceToDestination = 0.0f;
-    function calculateDistanceToDestinationProgress(
-        info as Activity.Info
+    private var mMaxNavDistances as Array<Float> = [0.0f, 0.0f];
+
+    hidden function calculateNavProgress(
+        info as Activity.Info,
+        symbol as Symbol,
+        slot as Number
     ) as Float {
         var currentDistance =
-            $.getActivityValue(info, :distanceToDestination, 0.0f) as Float;
+            $.getActivityValue(info, symbol, 0.0f) as Float;
 
-        // System.println(
-        //     "calculateDistanceToDestinationProgress currentDistance: " +
-        //         currentDistance
-        // );
-        // TODO: delay the reset of mMaxDistanceToDestination for a few seconds to avoid reset when the distance
-        //temporarily jumps to 0 (e.g., when GPS signal is lost
         if (currentDistance == null || currentDistance == 0.0f) {
-            mMaxDistanceToDestination = 0.0f; // Reset if data is lost
+            mMaxNavDistances[slot] = 0.0f;
             return 0.0f;
         }
 
-        // 1. Detect if we just passed a waypoint or if distance suddenly jumped up
-        if (currentDistance > mMaxDistanceToDestination) {
-            mMaxDistanceToDestination = currentDistance; // This is our new 100% starting line
+        if (currentDistance > mMaxNavDistances[slot]) {
+            mMaxNavDistances[slot] = currentDistance;
         }
 
-        // 2. Prevent division by zero
-        if (mMaxDistanceToDestination <= 0.0f) {
+        if (mMaxNavDistances[slot] <= 0.0f) {
             return 0.0f;
         }
 
-        // 3. Inverse Progress Formula: As currentDistance shrinks, progress grows!
         var progress =
-            (mMaxDistanceToDestination - currentDistance) /
-            mMaxDistanceToDestination;
+            (mMaxNavDistances[slot] - currentDistance) /
+            mMaxNavDistances[slot];
 
-        // Safety clamp between 0.0 and 1.0
         if (progress < 0.0f) {
             progress = 0.0f;
         }
@@ -376,38 +366,15 @@ class Progress {
 
         return progress;
     }
-    private var mMaxDistanceToNext = 0.0f;
+
+    function calculateDistanceToDestinationProgress(
+        info as Activity.Info
+    ) as Float {
+        return calculateNavProgress(info, :distanceToDestination, 0);
+    }
+
     function calculateDistanceToNextProgress(info as Activity.Info) as Float {
-        var currentDistance =
-            $.getActivityValue(info, :distanceToNextPoint, 0.0f) as Float;
-        if (currentDistance == null || currentDistance == 0.0f) {
-            mMaxDistanceToNext = 0.0f; // Reset if data is lost
-            return 0.0f;
-        }
-
-        // 1. Detect if we just passed a waypoint or if distance suddenly jumped up
-        if (currentDistance > mMaxDistanceToNext) {
-            mMaxDistanceToNext = currentDistance; // This is our new 100% starting line
-        }
-
-        // 2. Prevent division by zero
-        if (mMaxDistanceToNext <= 0.0f) {
-            return 0.0f;
-        }
-
-        // 3. Inverse Progress Formula: As currentDistance shrinks, progress grows!
-        var progress =
-            (mMaxDistanceToNext - currentDistance) / mMaxDistanceToNext;
-
-        // Safety clamp between 0.0 and 1.0
-        if (progress < 0.0f) {
-            progress = 0.0f;
-        }
-        if (progress > 1.0f) {
-            progress = 1.0f;
-        }
-
-        return progress;
+        return calculateNavProgress(info, :distanceToNextPoint, 1);
     }
 
     // These values are null when activity is paused, so we cache them to avoid a sudden jump in the progress bar when paused
@@ -514,7 +481,7 @@ class Progress {
                 return getIntensityFactor();
             case FTTrainingStressScore:
                 return getTrainingStressScore(
-                    $.getActivityValue(info, :elapsedTime, 0) as Number
+                    $.getActivityValue(info, :timerTime, 0) as Number
                 );
             default:
                 return 0.0f;
@@ -530,32 +497,36 @@ class Progress {
         System.println("Nutrition Alert Fired! Eat up.");
     }
 
-    private var mHasAlertedThisCaloriesWindow = false;
+    private var mLastAlertedCaloriesWindow as Number = -1;
     private var mAlertCaloriesActive as Boolean = false;
     private var mAlertCaloriesStartTime as Number = System.getTimer();
 
-    private var mHasAlertedThisTimeElapsedWindow = false;
+    private var mLastAlertedTimeWindow as Number = -1;
     private var mAlertTimeElapsedActive as Boolean = false;
     private var mAlertTimeElapsedStartTime as Number = System.getTimer();
 
     function isAlertCaloriesActive() as Boolean {
-        if (
-            mAlertCaloriesActive &&
-            System.getTimer() - mAlertCaloriesStartTime <
+        if (mAlertCaloriesActive) {
+            if (
+                System.getTimer() - mAlertCaloriesStartTime <
                 $.gAlertDisplayTimeMillisec
-        ) {
-            return true;
+            ) {
+                return true;
+            }
+            mAlertCaloriesActive = false;
         }
         return false;
     }
 
     function isAlertTimeElapsedActive() as Boolean {
-        if (
-            mAlertTimeElapsedActive &&
-            System.getTimer() - mAlertTimeElapsedStartTime <
+        if (mAlertTimeElapsedActive) {
+            if (
+                System.getTimer() - mAlertTimeElapsedStartTime <
                 $.gAlertDisplayTimeMillisec
-        ) {
-            return true;
+            ) {
+                return true;
+            }
+            mAlertTimeElapsedActive = false;
         }
         return false;
     }

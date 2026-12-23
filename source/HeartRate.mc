@@ -66,6 +66,9 @@ public class HeartRate {
 
         // Calculate the exact target BPM for this decimal zone (e.g., 2.2f)
         var targetBpm = zoneFloor + zoneRemainder * (zoneCeiling - zoneFloor);
+        if (targetBpm <= 0) {
+            return 0.0f;
+        }
         // Calculate progress relative to the target BPM
         // If the athlete is at the target BPM exactly, ratio is 1.0f
         var progressRatio = liveHeartRate.toFloat() / targetBpm;
@@ -127,7 +130,7 @@ public class HeartRate {
                 var fractionalZone = positionInChunk / chunkRange;
 
                 // Return the base zone index + the fractional progress
-                // (e.g., Index 1 means we are inside Zone 2, so 2.0f + fractionalZone)
+                // (e.g., i = 1 means we are inside Zone 1, so 1.0f + fractionalZone)
                 return i.toFloat() + fractionalZone;
             }
         }
@@ -137,9 +140,9 @@ public class HeartRate {
     }
 
     function getUserMaxHeartRate() as Number {
-        if (mHeartRateZones.size() >= 5) {
-            // The upper bound of Zone 5 (index 4) is the user's Max HR
-            var maxHR = mHeartRateZones[4];
+        if (mHeartRateZones.size() >= 6) {
+            // The upper bound of Zone 5 (index 5) is the user's Max HR
+            var maxHR = mHeartRateZones[5];
 
             if (maxHR > 100) {
                 return maxHR;
@@ -148,7 +151,10 @@ public class HeartRate {
 
         // 4. Smart Fallback: Use the traditional textbook formula if profile data is missing
         var userProfile = UserProfile.getProfile();
-        var birthYear = userProfile.birthYear;
+        var birthYear =
+            userProfile != null && userProfile has :birthYear
+                ? userProfile.birthYear
+                : null;
         var today = Gregorian.info(Time.now(), Time.FORMAT_MEDIUM);
         var age = birthYear != null ? today.year - birthYear : 35;
         return 220 - age; // Default fallback age-based estimate if profile is null

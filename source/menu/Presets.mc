@@ -12,34 +12,29 @@ enum {
     PROFILE_RECOVERY,
 }
 
-using Toybox.Lang;
 using Toybox.Math;
+
+function getProfileType(profileId as String) as Number {
+    switch (profileId) {
+        case "preset_endurance":
+            return PROFILE_ENDURANCE;
+        case "preset_short_fast":
+            return PROFILE_SHORT_FAST;
+        case "preset_weight_loss":
+            return PROFILE_WEIGHT_LOSS;
+        case "preset_cardio":
+            return PROFILE_CARDIO;
+        case "preset_recovery":
+            return PROFILE_RECOVERY;
+        default:
+            return PROFILE_CASUAL;
+    }
+}
 
 function getPresetSummary(profileId as String) as String {
     var distanceKm = $.getStorageValue("preset_distance", 0) as Number;
     var durationMinutes = $.getStorageValue("preset_duration", 0) as Number;
-
-    var profileType = PROFILE_CASUAL;
-    switch (profileId) {
-        case "preset_casual":
-            profileType = PROFILE_CASUAL;
-            break;
-        case "preset_endurance":
-            profileType = PROFILE_ENDURANCE;
-            break;
-        case "preset_short_fast":
-            profileType = PROFILE_SHORT_FAST;
-            break;
-        case "preset_weight_loss":
-            profileType = PROFILE_WEIGHT_LOSS;
-            break;
-        case "preset_cardio":
-            profileType = PROFILE_CARDIO;
-            break;
-        case "preset_recovery":
-            profileType = PROFILE_RECOVERY;
-            break;
-    }
+    var profileType = getProfileType(profileId);
 
     var targets = generateProfileTargetsWithSuffer(
         distanceKm,
@@ -76,28 +71,7 @@ function getPresetSummary(profileId as String) as String {
 function applyPreset(profileId as String) as Boolean {
     var distanceKm = $.getStorageValue("preset_distance", 0) as Number;
     var durationMinutes = $.getStorageValue("preset_duration", 0) as Number;
-    var profileType = PROFILE_CASUAL;
-
-    switch (profileId) {
-        case "preset_casual":
-            profileType = PROFILE_CASUAL;
-            break;
-        case "preset_endurance":
-            profileType = PROFILE_ENDURANCE;
-            break;
-        case "preset_short_fast":
-            profileType = PROFILE_SHORT_FAST;
-            break;
-        case "preset_weight_loss":
-            profileType = PROFILE_WEIGHT_LOSS;
-            break;
-        case "preset_cardio":
-            profileType = PROFILE_CARDIO;
-            break;
-        case "preset_recovery":
-            profileType = PROFILE_RECOVERY;
-            break;
-    }
+    var profileType = getProfileType(profileId);
 
     var targets = generateProfileTargetsWithSuffer(
         distanceKm,
@@ -171,69 +145,90 @@ function generateProfileTargetsWithSuffer(
     }
 
     // 2. Adjust Speed & Recalculate Duration
+    var baseDurationHrs = (targets["target_duration"] as Numeric).toFloat() / 60.0f;
+    var effFactor = sufferFactor;
 
     // Metrics tracking the time spent on the road handle distance inversely.
     // If you are riding with a high suffer factor (1.5), you will ride faster,
     // meaning Duration drops for a fixed-distance route.
     if (distanceKm > 0) {
         // Distance fixed
-        var baseSpeed = targets["target_average_speed"];
+        var baseSpeed = (targets["target_average_speed"] as Numeric).toFloat();
         var adjustedSpeed = baseSpeed * sufferFactor;
-        if (adjustedSpeed == 0.0f) {
+        if (adjustedSpeed <= 0.0f) {
             return targets;
         }
         // Clamp speed to realistic human cycling realities (e.g., max 45 km/h average)
         if (adjustedSpeed > 45.0f) {
             adjustedSpeed = 45.0f;
         }
+        effFactor = adjustedSpeed / baseSpeed;
         targets["target_average_speed"] = adjustedSpeed;
         targets["target_speed"] = adjustedSpeed;
-        var adjustedDurationHrs = distanceKm / adjustedSpeed;
-        targets["target_duration"] = adjustedDurationHrs * 60; // Convert to minutes
+        var adjustedDurationHrs = distanceKm.toFloat() / adjustedSpeed;
+        targets["target_duration"] = adjustedDurationHrs * 60.0f; // Convert to minutes
     } else if (durationMinutes > 0) {
         // Duration fixed
-        var baseDistance = targets["target_distance"];
+        var baseDistance = (targets["target_distance"] as Numeric).toFloat();
         var adjustedDistance = baseDistance * sufferFactor;
-        // Clamp distance to realistic human cycling realities (e.g., max 200 km for a single ride)
-        // if (adjustedDistance > 200.0f) { adjustedDistance = 200.0f; }
-        targets["target_distance"] = adjustedDistance;
         var durationHrs = durationMinutes / 60.0f;
-        if (durationHrs == 0.0f) {
+        if (durationHrs <= 0.0f) {
             return targets;
         }
         var adjustedSpeed = adjustedDistance / durationHrs;
         // Clamp speed to realistic human cycling realities (e.g., max 45 km/h average)
         if (adjustedSpeed > 45.0f) {
             adjustedSpeed = 45.0f;
+            adjustedDistance = adjustedSpeed * durationHrs;
         }
+        if (baseDistance > 0.0f) {
+            effFactor = adjustedDistance / baseDistance;
+        }
+        targets["target_distance"] = adjustedDistance;
         targets["target_average_speed"] = adjustedSpeed;
         targets["target_speed"] = adjustedSpeed;
+    } else {
+        return targets;
     }
 
-    // 3. Apply Linear Adjustments to Power & Energy
-    targets["target_average_power"] =
-        targets["target_average_power"] * sufferFactor;
-    targets["target_power"] = targets["target_power"] * sufferFactor;
-    targets["target_normalized_power"] =
-        targets["target_normalized_power"] * sufferFactor;
-    targets["target_intensity_factor"] =
-        targets["target_intensity_factor"] * sufferFactor;
+    var finalDurationHrs = (targets["target_duration"] as Numeric).toFloat() / 60.0f;
+    var durationScale =
+        baseDurationHrs > 0.0f ? finalDurationHrs / baseDurationHrs : 1.0f;
 
-    // Calories scale directly with the adjusted intensity and duration
+    // 3. Apply Effective Intensity Factor to Power, Energy, TSS, and Work
+    targets["target_average_power"] =
+        (targets["target_average_power"] as Numeric).toFloat() * effFactor;
+    targets["target_power"] =
+        (targets["target_power"] as Numeric).toFloat() * effFactor;
+    targets["target_normalized_power"] =
+        (targets["target_normalized_power"] as Numeric).toFloat() * effFactor;
+    targets["target_intensity_factor"] =
+        (targets["target_intensity_factor"] as Numeric).toFloat() * effFactor;
+
+    // Calories scale with effective intensity and actual duration
     targets["target_calories"] = (
-        targets["target_calories"] * sufferFactor
+        (targets["target_calories"] as Numeric).toFloat() *
+        effFactor *
+        durationScale
     ).toNumber();
 
-    // 4. Apply Exponential Adjustment to TSS
-    // Double the effort yields roughly 4x the stress accumulation over time
+    // TSS scales with IF^2 * duration
     targets["target_training_stress_score"] = (
-        targets["target_training_stress_score"] *
-        (sufferFactor * sufferFactor)
+        (targets["target_training_stress_score"] as Numeric).toFloat() *
+        (effFactor * effFactor) *
+        durationScale
+    ).toNumber();
+
+    // Work (Joules) = avg power (W) * duration (s)
+    targets["target_total_work"] = (
+        (targets["target_average_power"] as Numeric).toFloat() *
+        (finalDurationHrs * 3600.0f)
     ).toNumber();
 
     // 5. Adjust Heart Rate Zone securely (Clamped between Z1 and Z5)
     var adjustedHRZone =
-        targets["target_average_heart_rate_zone"] * sufferFactor;
+        (targets["target_average_heart_rate_zone"] as Numeric).toFloat() *
+        effFactor;
     if (adjustedHRZone > 5.0f) {
         adjustedHRZone = 5.0f;
     }
@@ -277,9 +272,14 @@ function generateProfileTargets(
         "target_total_work" => 0, // in Joules
     };
 
+    if (distanceKm <= 0 && durationMinutes <= 0) {
+        return targets;
+    }
+
     // Baseline FTP and Max HR
     var userFTP = $.getUserFtp(); // Fetch the user's Functional Threshold Power
     var myFTP = userFTP > 0 ? userFTP : 220.0f; // Default to 220W if FTP is not set
+    var calcDistanceKm = distanceKm.toFloat();
     var durationHrs = durationMinutes / 60.0f;
 
     switch (profileType) {
@@ -287,9 +287,9 @@ function generateProfileTargets(
             targets["target_speed"] = 22.0f;
             targets["target_average_speed"] = 20.0f;
             if (distanceKm > 0) {
-                durationHrs = distanceKm / targets["target_average_speed"];
+                durationHrs = calcDistanceKm / targets["target_average_speed"];
             } else if (durationHrs > 0) {
-                distanceKm = durationHrs * targets["target_average_speed"];
+                calcDistanceKm = durationHrs * targets["target_average_speed"];
             }
 
             targets["target_intensity_factor"] = 0.50f;
@@ -313,9 +313,9 @@ function generateProfileTargets(
             targets["target_speed"] = 28.0f;
             targets["target_average_speed"] = 26.0f;
             if (distanceKm > 0) {
-                durationHrs = distanceKm / targets["target_average_speed"];
+                durationHrs = calcDistanceKm / targets["target_average_speed"];
             } else if (durationHrs > 0) {
-                distanceKm = durationHrs * targets["target_average_speed"];
+                calcDistanceKm = durationHrs * targets["target_average_speed"];
             }
 
             targets["target_intensity_factor"] = 0.68f; // Classic Zone 2 pacing
@@ -338,9 +338,9 @@ function generateProfileTargets(
             targets["target_speed"] = 32.0f;
             targets["target_average_speed"] = 32.0f; // High-velocity pace
             if (distanceKm > 0) {
-                durationHrs = distanceKm / targets["target_average_speed"];
+                durationHrs = calcDistanceKm / targets["target_average_speed"];
             } else if (durationHrs > 0) {
-                distanceKm = durationHrs * targets["target_average_speed"];
+                calcDistanceKm = durationHrs * targets["target_average_speed"];
             }
 
             targets["target_intensity_factor"] = 0.90f; // Threshold / Sweetspot pacing
@@ -364,9 +364,9 @@ function generateProfileTargets(
             targets["target_speed"] = 22.0f;
             targets["target_average_speed"] = 22.0f;
             if (distanceKm > 0) {
-                durationHrs = distanceKm / targets["target_average_speed"];
+                durationHrs = calcDistanceKm / targets["target_average_speed"];
             } else if (durationHrs > 0) {
-                distanceKm = durationHrs * targets["target_average_speed"];
+                calcDistanceKm = durationHrs * targets["target_average_speed"];
             }
 
             targets["target_intensity_factor"] = 0.60f; // Pure fat burning ceiling
@@ -390,9 +390,9 @@ function generateProfileTargets(
             targets["target_speed"] = 28.0f;
             targets["target_average_speed"] = 28.0f;
             if (distanceKm > 0) {
-                durationHrs = distanceKm / targets["target_average_speed"];
+                durationHrs = calcDistanceKm / targets["target_average_speed"];
             } else if (durationHrs > 0) {
-                distanceKm = durationHrs * targets["target_average_speed"];
+                calcDistanceKm = durationHrs * targets["target_average_speed"];
             }
 
             targets["target_intensity_factor"] = 0.78f; // Tempo / Zone 3 boundary
@@ -415,9 +415,9 @@ function generateProfileTargets(
             targets["target_speed"] = 18.0f;
             targets["target_average_speed"] = 18.0f; // Soft, easy cruising speed
             if (distanceKm > 0) {
-                durationHrs = distanceKm / targets["target_average_speed"];
+                durationHrs = calcDistanceKm / targets["target_average_speed"];
             } else if (durationHrs > 0) {
-                distanceKm = durationHrs * targets["target_average_speed"];
+                calcDistanceKm = durationHrs * targets["target_average_speed"];
             }
 
             targets["target_intensity_factor"] = 0.45f; // Strictly below the Zone 1 recovery ceiling (0.55)
@@ -441,15 +441,14 @@ function generateProfileTargets(
     }
 
     // Update calculated values
-    targets["target_distance"] = distanceKm;
-    targets["target_duration"] = durationHrs * 60;
+    targets["target_distance"] = calcDistanceKm;
+    targets["target_duration"] = durationHrs * 60.0f;
     // Calculate total work in Joules: Power (Watts) * Time (Seconds)
     targets["target_total_work"] = (
         targets["target_average_power"] *
         (durationHrs * 3600.0f)
     ).toNumber(); // Convert hours to seconds
 
-    System.println(targets);
     return targets;
 }
 
@@ -471,10 +470,13 @@ class PresetsMenuDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(menuItem as MenuItem) as Void {
         _item = menuItem;
         var id = menuItem.getId();
+        if (!(id instanceof String)) {
+            return;
+        }
 
         // Extract selected storage key and index
-        _storageKey = stringLeft(id.toString(), "|", id.toString());
-        var idx = stringRight(id.toString(), "|", "").toNumber();
+        _storageKey = stringLeft(id, "|", id);
+        var idx = stringRight(id, "|", "").toNumber();
         if (idx == null) {
             _arrayIndex = -1;
         } else {

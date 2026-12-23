@@ -31,17 +31,36 @@ function transitionFromTo(
     percent as Float // 0.0-1.0
 ) as Graphics.ColorType {
     var factor = percent;
-    var red = Math.round(redFrom + (redTo - redFrom) * factor);
-    var green = Math.round(greenFrom + (greenTo - greenFrom) * factor);
-    var blue = Math.round(blueFrom + (blueTo - blueFrom) * factor);
+    if (factor < 0.0f) {
+        factor = 0.0f;
+    } else if (factor > 1.0f) {
+        factor = 1.0f;
+    }
+    var red = Math.round(redFrom + (redTo - redFrom) * factor).toNumber();
+    var green = Math.round(greenFrom + (greenTo - greenFrom) * factor).toNumber();
+    var blue = Math.round(blueFrom + (blueTo - blueFrom) * factor).toNumber();
 
-    // System.println(["transitionFromTo", alpha, redFrom, greenFrom, blueFrom, redTo, greenTo, blueTo, percent, "%", red, green, blue]);
+    if (red < 0) {
+        red = 0;
+    } else if (red > 255) {
+        red = 255;
+    }
+    if (green < 0) {
+        green = 0;
+    } else if (green > 255) {
+        green = 255;
+    }
+    if (blue < 0) {
+        blue = 0;
+    } else if (blue > 255) {
+        blue = 255;
+    }
 
     return Graphics.createColor(
         alpha,
-        red.toNumber(),
-        green.toNumber(),
-        blue.toNumber()
+        red,
+        green,
+        blue
     );
 }
 
@@ -156,20 +175,8 @@ var gHspDarklightBreakpoint as Float = 127.5;
 // Returns true if the color is light (needs black text), false if dark (needs white text)
 // HSP 0 is darkest (black), 255 is lightest (white). The threshold is set at 127.5 by default, but can be adjusted via settings.
 function isColorLight(garminColor as Graphics.ColorType) as Boolean {
-    // 1. Bit-shift to extract RGB channels
-    var r = (garminColor >> 16) & 0xff;
-    var g = (garminColor >> 8) & 0xff;
-    var b = garminColor & 0xff;
+    var hsp = $.calculateHSP(garminColor);
 
-    // 2. Square the channels to match your HSP formula
-    var rSq = (r * r).toFloat();
-    var gSq = (g * g).toFloat();
-    var bSq = (b * b).toFloat();
-
-    // 3. Apply standard perceptual weights
-    var hsp = Math.sqrt(0.299 * rSq + 0.587 * gSq + 0.114 * bSq);
-
-    // 4. Return true if light, false if dark
     // 127.5 is the midpoint of the 0-255 range, which is a common threshold for determining light vs dark colors
     if ($.gHspDarklightBreakpoint == null || $.gHspDarklightBreakpoint < 0 || $.gHspDarklightBreakpoint > 255) {
         $.gHspDarklightBreakpoint = 127.5; // Default to midpoint if not set

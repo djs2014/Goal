@@ -25,10 +25,13 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
   function onSelect(menuItem as MenuItem) as Void {
     _item = menuItem;
     var id = _item.getId();
+    if (!(id instanceof String)) {
+      return;
+    }
 
     // Extract selected storage key and index
-    _storageKey = stringLeft(id.toString(), "|", id.toString());
-    var idx = stringRight(id.toString(), "|", "").toNumber();
+    _storageKey = stringLeft(id, "|", id);
+    var idx = stringRight(id, "|", "").toNumber();
     if (idx == null) {
       _arrayIndex = -1;
     } else {
@@ -72,7 +75,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
       advMenu.addItem(mi);
 
       mi = new WatchUi.MenuItem(
-        "HSP breakpoint|0-255.0(HSP)",
+        "HSP breakpoint|0~255.0(HSP)",
         null,
         "hsp_darklight_breakpoint",
         null
@@ -95,7 +98,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
 
       // Number or focus fields
       mi = new WatchUi.MenuItem(
-        "Focus field count|0-10",
+        "Focus field count|0~10",
         null,
         "focus_field_count",
         null
@@ -105,7 +108,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
 
       // Focus start at ratio
       mi = new WatchUi.MenuItem(
-        "Focus start at ratio|0.0-5.0",
+        "Focus start at ratio|0.0~5.0",
         null,
         "focus_field_start_at",
         null
@@ -143,7 +146,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
 
       presetsIdx++;
       mi = new WatchUi.MenuItem(
-        "Suffer factor|0.5-2.0",
+        "Suffer factor|0.5~2.0",
         null,
         "preset_suffer_factor",
         null
@@ -184,6 +187,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
         null
       );
       presetsMenu.addItem(mi);
+      presetsIdx++;
 
       WatchUi.pushView(
         presetsMenu,
@@ -303,7 +307,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
       targetMenu.addItem(mi);
 
       mi = new WatchUi.MenuItem(
-        "Heart rate zone|1.0-5.0",
+        "Heart rate zone|1.0~5.0",
         null,
         "target_heart_rate_zone",
         null
@@ -312,7 +316,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
       targetMenu.addItem(mi);
 
       mi = new WatchUi.MenuItem(
-        "Average heart rate zone|1.0-5.0",
+        "Average heart rate zone|1.0~5.0",
         null,
         "target_average_heart_rate_zone",
         null
@@ -343,7 +347,7 @@ class DataFieldSettingsMenuDelegate extends WatchUi.Menu2InputDelegate {
         "target_training_stress_score",
         null
       );
-      mi.setSubLabel($.getStorageFloatAsString(mi.getId() as String));
+      mi.setSubLabel($.getStorageNumberAsString(mi.getId() as String));
       targetMenu.addItem(mi);
 
       mi = new WatchUi.MenuItem(
@@ -586,32 +590,30 @@ class GeneralMenuDelegate extends WatchUi.Menu2InputDelegate {
   function onSelect(menuItem as MenuItem) as Void {
     _item = menuItem;
     var id = menuItem.getId();
+    if (!(id instanceof String)) {
+      return;
+    }
 
     // Extract selected storage key and index
-    _storageKey = stringLeft(id.toString(), "|", id.toString());
-    var idx = stringRight(id.toString(), "|", "").toNumber();
+    _storageKey = stringLeft(id, "|", id);
+    var idx = stringRight(id, "|", "").toNumber();
     if (idx == null) {
       _arrayIndex = -1;
     } else {
       _arrayIndex = idx;
     }
 
-    // Column field selection
+    // Column field selection (layout at index 0, field types at index >= gPreambleFieldCount)
     if (
-      id instanceof String &&
-      id.find("|") != null &&
-      (_item.getLabel().find("Bar") != null ||
-        _item.getLabel().find("Layout") != null ||
-        _item.getLabel().find("Stamina bar") != null)
+      idx != null &&
+      (idx == 0 || idx >= $.gPreambleFieldCount)
     ) {
       var prefix = stringLeft(id, "|", "");
-      var index = stringRight(id, "|", "").toNumber();
-      if (prefix == "" || index == null) {
+      if (prefix == "") {
         return;
       }
-      var idxLayout = index as Number;
-      if (idxLayout == 0) {
-        var sp = new selectionMenuPicker("Field layout", id as String);
+      if (idx == 0) {
+        var sp = new selectionMenuPicker("Field layout", id);
         for (var i = 0; i < $.FieldLayoutCount; i++) {
           sp.add($.getFieldLayoutAsString(i as FieldLayout), null, i);
         }
@@ -619,17 +621,8 @@ class GeneralMenuDelegate extends WatchUi.Menu2InputDelegate {
         sp.show();
         return;
       }
-      // if (idxLayout == 6) {
-      //   var sp = new selectionMenuPicker("Stamina bar", id as String);
-      //   for (var i = 0; i < $.StaminaBarCount; i++) {
-      //     sp.add($.getFieldStaminaBarAsString(i as StaminaBar), null, i);
-      //   }
-      //   sp.setOnSelected(self, :onSelectedField, _item);
-      //   sp.show();
-      //   return;
-      // }
 
-      var sp = new selectionMenuPicker("Field " + idx, id as String);
+      var sp = new selectionMenuPicker("Field " + idx, id);
       for (var i = 0; i < $.FieldTypeCount; i++) {
         sp.add($.getFieldTypeAsString(i as FieldType), null, i);
       }
@@ -765,22 +758,7 @@ class GeneralMenuDelegate extends WatchUi.Menu2InputDelegate {
     storageKey as String,
     value as Application.PropertyValueType
   ) as Void {
-    // storageKey large_field|0  (key and field index) value = 1 (field type)
-    var key = stringLeft(storageKey, "|", "");
-    var index = stringRight(storageKey, "|", "").toNumber();
-    if (key == "" || index == null) {
-      return;
-    }
-    var idx = index as Number;
-    var fields =
-      getStorageValue(key, [0, 0, 0, 0, 0, 0, 0, 0, 0]) as Array<Number>;
-    if (idx < fields.size()) {
-      fields[idx] = value as Number;
-      Storage.setValue(
-        key,
-        fields as Lang.Array<Application.PropertyValueType>
-      );
-    }
+    $.setStorageValueOrArray(storageKey, value);
   }
 }
 

@@ -2,21 +2,25 @@ import Toybox.System;
 import Toybox.Lang;
 
 function stringReplace(str as String, oldString as String, newString as String) as String {
-  var result = str;
   if (str.length() == 0 || oldString.length() == 0) {
     return str;
   }
 
-  var index = result.find(oldString);
-  var count = 0;
-  while (index != null && count < 30) {
-    var indexEnd = index + oldString.length();
-    result = result.substring(0, index) + newString + result.substring(indexEnd, result.length());
-    index = result.find(oldString);
-    count = count + 1;
+  var out = "";
+  var pos = 0;
+  var oldLen = oldString.length();
+  while (pos < str.length()) {
+    var rest = str.substring(pos, str.length()) as String;
+    var index = rest.find(oldString);
+    if (index == null) {
+      out += rest;
+      break;
+    }
+    out += (rest.substring(0, index) as String) + newString;
+    pos += index + oldLen;
   }
 
-  return result;
+  return out;
 }
 
 function stringLeft(str as String, marker as String, dflt as String) as String {
@@ -61,7 +65,7 @@ function stringReplaceAtInterval(str as String, nrOfChars as Number, newPart as 
     var remainingLength = str.length() - nrOfChars;
     while (remainingLength > 0) {
       cursor = cursor + nrOfChars;
-      if (cursor > str.length()) {
+      if (cursor + nrOfChars > str.length()) {
         part = str.substring(cursor, str.length()) as String;
       } else {
         part = str.substring(cursor, cursor + nrOfChars) as String;
